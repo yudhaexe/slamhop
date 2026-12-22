@@ -1,0 +1,4 @@
+# Rock: chunky boulder from a few overlapping boxes. ~1 m radius, 1.2 m tall, base at z=0 (scaled in-game).
+flat()
+rock = [box(1.8, 1.4, 0.7, z0=0) | rot(0, 0, 12), box(1.3, 1.4, 1.0, z0=0) | rot(0, 0, -20) | move(-0.15, 0.1, 0), box(0.9, 0.9, 0.5) | rot(8, -6, 30) | move(0.1, -0.05, 0.95)]
+  | mat("rock_stone", color=(0.56, 0.55, 0.58), roughness=0.95)

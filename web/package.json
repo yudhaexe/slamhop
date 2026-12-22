@@ -1,0 +1,24 @@
+{
+  "name": "slamhop-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "jolt-physics": "^1.1.2",
+    "three": "^0.188.0",
+    "postprocessing": "^6.39.6"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "wrangler": "^4.176.2"
+  },
+  "overrides": {
+    "postprocessing": {
+      "three": "$three"
+    }
+  }
+}

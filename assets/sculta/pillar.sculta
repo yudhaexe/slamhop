@@ -1,0 +1,6 @@
+# Pillar: 7 m stone pillar for the boss arena, 1.6 m radius footprint. Z-up, base at z=0.
+flat()
+pillar = [box(3.2, 3.2, 0.6, z0=0), box(2.7, 2.7, 0.3, z0=0.6), cyl(1.2, 5.4, segs=8, z0=0.9) | rot(0, 0, 22.5), box(2.7, 2.7, 0.3, z0=6.3), box(3.2, 3.2, 0.4, z0=6.6)]
+  | mat("pillar_stone", color=(0.6, 0.58, 0.64), roughness=0.95)
+runes = [cyl(1.24, 0.18, segs=8, z0=3.0) | rot(0, 0, 22.5), cyl(1.24, 0.18, segs=8, z0=4.6) | rot(0, 0, 22.5)]
+  | mat("glow_rune", color=(0.4, 0.95, 1.0), emissive=(0.15, 0.85, 1.0), emissive_strength=1.5)

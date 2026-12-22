@@ -1,0 +1,14 @@
+# Bomber: dark round-ish bomb critter with a glowing fuse. Z-up, front -Y, feet at z=0. ~1.2 m, r 0.55.
+flat()
+body = [box(0.9, 0.72, 0.6, at=(0, 0, 0.58)), box(0.72, 0.9, 0.6, at=(0, 0, 0.58)), box(0.72, 0.72, 0.76, at=(0, 0, 0.58))]
+  | mat("bomber_shell", color=(0.18, 0.17, 0.24), metallic=0.3, roughness=0.55) | pivot((0, 0, 0.2))
+body__band = box(0.94, 0.94, 0.1, at=(0, 0, 0.58)) | mat("bomber_band", color=(0.85, 0.65, 0.2), metallic=0.6, roughness=0.4) | pivot((0, 0, 0.2))
+body__eyes = box(0.14, 0.02, 0.12, at=[(0.17, -0.455, 0.74), (-0.17, -0.455, 0.74)])
+  | mat("glow_eye_red", color=(1.0, 0.3, 0.2), emissive=(1.0, 0.15, 0.05)) | pivot((0, 0, 0.2))
+body__mouth = box(0.34, 0.02, 0.06, at=(0, -0.455, 0.45)) | mat("glow_eye_red", color=(1.0, 0.3, 0.2), emissive=(1.0, 0.15, 0.05)) | pivot((0, 0, 0.2))
+head = [box(0.4, 0.4, 0.1, at=(0, 0, 1.0)), box(0.26, 0.26, 0.08, at=(0, 0, 1.07))]
+  | mat("bomber_cap", color=(0.55, 0.55, 0.6), metallic=0.7, roughness=0.35) | pivot((0, 0, 0.96))
+head__fuse = [box(0.06, 0.06, 0.1, at=(0, 0, 1.15)), box(0.12, 0.12, 0.12, at=(0, 0, 1.24))]
+  | mat("glow_fuse", color=(1.0, 0.75, 0.2), emissive=(1.0, 0.55, 0.05)) | pivot((0, 0, 0.96))
+leg_l = box(0.16, 0.24, 0.22, at=(0.2, -0.02, 0.11)) | mat("bomber_band", color=(0.85, 0.65, 0.2), metallic=0.6, roughness=0.4) | pivot((0.2, 0, 0.22))
+leg_r = box(0.16, 0.24, 0.22, at=(-0.2, -0.02, 0.11)) | mat("bomber_band", color=(0.85, 0.65, 0.2), metallic=0.6, roughness=0.4) | pivot((-0.2, 0, 0.22))

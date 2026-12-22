@@ -1,0 +1,16 @@
+# Altar: boss altar for the centre plaza. ~9 m octagonal stone platform, top flush at z=0.6 (players stand on it),
+# 4 short glowing pillars around the rim and a glowing rune in the middle. Z-up, front -Y.
+flat()
+platform = cyl(4.5, 0.6, segs=8, z0=0) | rot(0, 0, 22.5) | mat("altar_stone", color=(0.5, 0.48, 0.55), roughness=0.95)
+  | add(cyl(4.6, 0.2, segs=8, z0=0) | rot(0, 0, 22.5) | mat("altar_stone_dark", color=(0.34, 0.32, 0.4), roughness=0.95))
+pillars = [box(0.6, 0.6, 1.2, at=[(2.5, 2.5, 1.2), (-2.5, 2.5, 1.2), (2.5, -2.5, 1.2), (-2.5, -2.5, 1.2)]),
+           box(0.8, 0.8, 0.12, at=[(2.5, 2.5, 0.66), (-2.5, 2.5, 0.66), (2.5, -2.5, 0.66), (-2.5, -2.5, 0.66)])]
+  | mat("altar_stone_dark", color=(0.34, 0.32, 0.4), roughness=0.95)
+pillar_glow = box(0.36, 0.36, 0.36, at=[(2.5, 2.5, 1.98), (-2.5, 2.5, 1.98), (2.5, -2.5, 1.98), (-2.5, -2.5, 1.98)])
+  | add(box(0.62, 0.62, 0.08, at=[(2.5, 2.5, 1.5), (-2.5, 2.5, 1.5), (2.5, -2.5, 1.5), (-2.5, -2.5, 1.5)]))
+  | mat("glow_altar", color=(1.0, 0.45, 0.2), emissive=(1.0, 0.35, 0.08), emissive_strength=1.8)
+rune = [cyl(2.2, 0.02, segs=8, at=(0, 0, 0.6)) | rot(0, 0, 22.5) | cut(cyl(1.95, 0.1, segs=8, at=(0, 0, 0.6)) | rot(0, 0, 22.5)),
+        box(0.22, 3.4, 0.02, at=(0, 0, 0.6)), box(3.4, 0.22, 0.02, at=(0, 0, 0.6)), box(0.16, 2.4, 0.02) | rot(0, 0, 45) | move(0, 0, 0.6), box(0.16, 2.4, 0.02) | rot(0, 0, -45) | move(0, 0, 0.6),
+        box(1.1, 1.1, 0.02) | rot(0, 0, 45) | move(0, 0, 0.6)]
+  | cut(box(0.7, 0.7, 0.1) | rot(0, 0, 45) | move(0, 0, 0.6))
+  | mat("glow_altar", color=(1.0, 0.45, 0.2), emissive=(1.0, 0.35, 0.08), emissive_strength=1.8)

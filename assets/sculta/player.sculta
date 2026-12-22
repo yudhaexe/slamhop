@@ -1,0 +1,29 @@
+# SLAMHOP hero, blocky v2 (chibi adventurer). Z-up, front faces -Y, feet at z=0. ~1.8 m.
+# "suit" is tinted per player in-game, so keep it neutral light grey.
+flat()
+body = [box(0.6, 0.38, 0.5, at=(0, 0, 0.9)), box(0.52, 0.34, 0.1, at=(0, 0, 0.64))]
+  | mat("suit", color=(0.86, 0.86, 0.88), roughness=0.6) | pivot((0, 0, 0.6))
+body__belt = box(0.62, 0.4, 0.08, at=(0, 0, 0.68)) | mat("leather", color=(0.42, 0.26, 0.14), roughness=0.8) | pivot((0, 0, 0.6))
+body__buckle = box(0.12, 0.03, 0.1, at=(0, -0.21, 0.68)) | mat("brass", color=(0.95, 0.72, 0.25), metallic=0.6, roughness=0.35) | pivot((0, 0, 0.6))
+body__scarf = [box(0.52, 0.44, 0.1, at=(0, 0, 1.12)), box(0.12, 0.05, 0.28, at=(0.14, -0.23, 0.98))]
+  | mat("scarf", color=(0.88, 0.22, 0.18), roughness=0.85) | pivot((0, 0, 0.6))
+body__pack = [box(0.44, 0.22, 0.46, at=(0, 0.3, 0.9)), box(0.34, 0.08, 0.2, at=(0, 0.44, 0.8))]
+  | mat("pack", color=(0.58, 0.4, 0.2), roughness=0.85) | pivot((0, 0, 0.6))
+body__bedroll = box(0.52, 0.16, 0.14, at=(0, 0.3, 1.2)) | mat("bedroll", color=(0.32, 0.55, 0.38), roughness=0.9) | pivot((0, 0, 0.6))
+head = box(0.5, 0.46, 0.44, at=(0, 0, 1.39)) | mat("skin", color=(0.97, 0.78, 0.6), roughness=0.8) | pivot((0, 0, 1.15))
+head__cap = [box(0.54, 0.5, 0.18, at=(0, 0.01, 1.66)), box(0.06, 0.22, 0.24, at=[(0.27, 0.02, 1.49), (-0.27, 0.02, 1.49)]), box(0.54, 0.1, 0.3, at=(0, 0.21, 1.5))]
+  | mat("cap", color=(0.5, 0.32, 0.18), roughness=0.9) | pivot((0, 0, 1.15))
+head__goggles = [box(0.56, 0.52, 0.06, at=(0, 0.01, 1.65)), box(0.16, 0.06, 0.13, at=[(0.12, -0.25, 1.67), (-0.12, -0.25, 1.67)])]
+  | mat("goggles", color=(0.2, 0.2, 0.24), metallic=0.4, roughness=0.4) | pivot((0, 0, 1.15))
+head__lenses = box(0.11, 0.02, 0.09, at=[(0.12, -0.285, 1.67), (-0.12, -0.285, 1.67)])
+  | mat("glow_lens", color=(0.45, 0.95, 1.0), emissive=(0.2, 0.8, 1.0)) | pivot((0, 0, 1.15))
+head__eyes = box(0.07, 0.02, 0.1, at=[(0.11, -0.235, 1.42), (-0.11, -0.235, 1.42)]) | mat("eye", color=(0.1, 0.1, 0.14)) | pivot((0, 0, 1.15))
+head__mouth = box(0.1, 0.02, 0.03, at=(0, -0.235, 1.29)) | mat("mouth", color=(0.45, 0.18, 0.14)) | pivot((0, 0, 1.15))
+arm_l = box(0.18, 0.22, 0.4, at=(0.4, 0, 0.88)) | mat("suit", color=(0.86, 0.86, 0.88), roughness=0.6) | pivot((0.38, 0, 1.06))
+arm_l__glove = box(0.21, 0.24, 0.16, at=(0.4, 0, 0.62)) | mat("leather", color=(0.42, 0.26, 0.14), roughness=0.8) | pivot((0.38, 0, 1.06))
+arm_r = box(0.18, 0.22, 0.4, at=(-0.4, 0, 0.88)) | mat("suit", color=(0.86, 0.86, 0.88), roughness=0.6) | pivot((-0.38, 0, 1.06))
+arm_r__glove = box(0.21, 0.24, 0.16, at=(-0.4, 0, 0.62)) | mat("leather", color=(0.42, 0.26, 0.14), roughness=0.8) | pivot((-0.38, 0, 1.06))
+leg_l = box(0.24, 0.26, 0.45, at=(0.14, 0, 0.375)) | mat("pants", color=(0.26, 0.3, 0.42), roughness=0.85) | pivot((0.14, 0, 0.6))
+leg_l__boot = box(0.28, 0.38, 0.2, at=(0.14, -0.05, 0.1)) | mat("boots", color=(0.3, 0.18, 0.1), roughness=0.85) | pivot((0.14, 0, 0.6))
+leg_r = box(0.24, 0.26, 0.45, at=(-0.14, 0, 0.375)) | mat("pants", color=(0.26, 0.3, 0.42), roughness=0.85) | pivot((-0.14, 0, 0.6))
+leg_r__boot = box(0.28, 0.38, 0.2, at=(-0.14, -0.05, 0.1)) | mat("boots", color=(0.3, 0.18, 0.1), roughness=0.85) | pivot((-0.14, 0, 0.6))

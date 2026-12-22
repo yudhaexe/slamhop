@@ -1,0 +1,11 @@
+# Chest: wooden chest with gold trim. Z-up, front -Y, base at z=0. 1.0 m wide.
+# lid pivots on its back hinge edge; rotate the lid node about X to open it.
+flat()
+base = box(1.0, 0.64, 0.5, at=(0, 0, 0.25)) | mat("chest_wood", color=(0.62, 0.38, 0.18), roughness=0.85)
+  | add(box(0.08, 0.66, 0.5, at=[(0.36, 0, 0.25), (-0.36, 0, 0.25)]) | mat("chest_gold", color=(1.0, 0.78, 0.22), metallic=0.8, roughness=0.3))
+  | add(box(1.02, 0.66, 0.06, at=(0, 0, 0.03)) | mat("chest_gold", color=(1.0, 0.78, 0.22), metallic=0.8, roughness=0.3))
+lid = box(1.04, 0.68, 0.24, at=(0, 0, 0.62)) | mat("chest_wood_lid", color=(0.7, 0.44, 0.2), roughness=0.85)
+  | add(box(0.08, 0.7, 0.26, at=[(0.36, 0, 0.62), (-0.36, 0, 0.62)]) | mat("chest_gold", color=(1.0, 0.78, 0.22), metallic=0.8, roughness=0.3))
+  | add(box(0.16, 0.06, 0.18, at=(0, -0.36, 0.55)) | mat("chest_gold", color=(1.0, 0.78, 0.22), metallic=0.8, roughness=0.3))
+  | add(box(0.08, 0.03, 0.08, at=(0, -0.395, 0.56)) | mat("glow_gem", color=(1.0, 0.35, 0.3), emissive=(1.0, 0.2, 0.15)))
+  | pivot((0, 0.34, 0.5))

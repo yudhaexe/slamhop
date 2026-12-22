@@ -1,0 +1,26 @@
+# Golem (boss): stone golem with glowing rune cracks and huge arms. Z-up, front -Y, feet at z=0. ~5 m, r 2.2.
+flat()
+body = [box(2.6, 1.5, 1.8, at=(0, 0, 2.8)), box(1.8, 1.2, 0.5, at=(0, 0, 1.85)), box(2.1, 0.4, 1.1, at=(0, -0.85, 3.15))]
+  | mat("golem_stone", color=(0.55, 0.53, 0.5), roughness=0.95) | pivot((0, 0, 1.6))
+body__moss = [box(2.64, 1.54, 0.16, at=(0, 0, 3.62)), box(0.8, 0.9, 0.2, at=(0.7, 0.3, 3.75))]
+  | mat("golem_moss", color=(0.35, 0.58, 0.25), roughness=0.95) | pivot((0, 0, 1.6))
+body__runes = [box(0.14, 0.06, 0.9, at=(0, -1.05, 3.1)), box(0.7, 0.06, 0.14, at=(0, -1.05, 3.35)), box(0.5, 0.06, 0.12, at=[(-0.55, -1.05, 2.85), (0.55, -1.05, 2.75)]),
+               box(0.34, 0.06, 0.34, at=(0, -1.06, 3.0)), box(0.12, 0.06, 0.5, at=[(0.9, -0.76, 2.4), (-0.95, -0.76, 2.2)])]
+  | mat("glow_rune", color=(0.3, 0.95, 1.0), emissive=(0.1, 0.85, 1.0), emissive_strength=1.5) | pivot((0, 0, 1.6))
+head = [box(0.95, 0.9, 0.85, at=(0, -0.45, 4.12)), box(1.05, 0.3, 0.2, at=(0, -0.85, 4.3))]
+  | mat("golem_stone_dark", color=(0.42, 0.4, 0.38), roughness=0.95) | pivot((0, -0.3, 3.7))
+head__eyes = box(0.22, 0.04, 0.12, at=[(0.22, -0.915, 4.12), (-0.22, -0.915, 4.12)])
+  | mat("glow_rune", color=(0.3, 0.95, 1.0), emissive=(0.1, 0.85, 1.0), emissive_strength=1.5) | pivot((0, -0.3, 3.7))
+head__crest = box(0.3, 0.6, 0.35, at=(0, -0.4, 4.7)) | mat("golem_stone", color=(0.55, 0.53, 0.5), roughness=0.95) | pivot((0, -0.3, 3.7))
+arm_l = [box(0.9, 0.95, 1.3, at=(1.78, 0, 2.95)), box(1.25, 1.3, 1.5, at=(1.85, -0.1, 1.5))]
+  | mat("golem_stone", color=(0.55, 0.53, 0.5), roughness=0.95) | pivot((1.55, 0, 3.4))
+arm_l__boulder = box(1.15, 1.15, 0.8, at=(1.8, 0, 3.75)) | mat("golem_stone_dark", color=(0.42, 0.4, 0.38), roughness=0.95) | pivot((1.55, 0, 3.4))
+arm_l__runes = box(0.12, 0.06, 0.9, at=[(1.65, -0.785, 1.5), (2.05, -0.785, 1.5)]) | mat("glow_rune", color=(0.3, 0.95, 1.0), emissive=(0.1, 0.85, 1.0), emissive_strength=1.5) | pivot((1.55, 0, 3.4))
+arm_r = [box(0.9, 0.95, 1.3, at=(-1.78, 0, 2.95)), box(1.25, 1.3, 1.5, at=(-1.85, -0.1, 1.5))]
+  | mat("golem_stone", color=(0.55, 0.53, 0.5), roughness=0.95) | pivot((-1.55, 0, 3.4))
+arm_r__boulder = box(1.15, 1.15, 0.8, at=(-1.8, 0, 3.75)) | mat("golem_stone_dark", color=(0.42, 0.4, 0.38), roughness=0.95) | pivot((-1.55, 0, 3.4))
+arm_r__runes = box(0.12, 0.06, 0.9, at=[(-1.65, -0.785, 1.5), (-2.05, -0.785, 1.5)]) | mat("glow_rune", color=(0.3, 0.95, 1.0), emissive=(0.1, 0.85, 1.0), emissive_strength=1.5) | pivot((-1.55, 0, 3.4))
+leg_l = [box(0.9, 1.0, 1.4, at=(0.72, 0, 1.0)), box(1.15, 1.35, 0.36, at=(0.75, -0.12, 0.18))]
+  | mat("golem_stone_dark", color=(0.42, 0.4, 0.38), roughness=0.95) | pivot((0.72, 0, 1.6))
+leg_r = [box(0.9, 1.0, 1.4, at=(-0.72, 0, 1.0)), box(1.15, 1.35, 0.36, at=(-0.75, -0.12, 0.18))]
+  | mat("golem_stone_dark", color=(0.42, 0.4, 0.38), roughness=0.95) | pivot((-0.72, 0, 1.6))

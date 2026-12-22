@@ -1,0 +1,5 @@
+# Pine tree (Forest). Exactly two parts: trunk and leaves (leaves pivot at the trunk top). Z-up, base at z=0. ~5 m.
+flat()
+trunk = box(0.7, 0.7, 1.9, at=(0, 0, 0.95)) | mat("bark_pine", color=(0.45, 0.28, 0.16), roughness=0.95)
+leaves = [box(2.8, 2.8, 0.9, at=(0, 0, 1.95)), box(2.2, 2.2, 0.9, at=(0, 0, 2.75)) | rot(0, 0, 45) , box(1.6, 1.6, 0.9, at=(0, 0, 3.55)), box(1.0, 1.0, 0.8, at=(0, 0, 4.3)) | rot(0, 0, 45), box(0.45, 0.45, 0.5, at=(0, 0, 4.9))]
+  | mat("leaf_pine", color=(0.16, 0.5, 0.3), roughness=0.9) | pivot((0, 0, 1.9))

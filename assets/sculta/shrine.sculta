@@ -1,0 +1,9 @@
+# Shrine: stone obelisk on a small plinth with a glowing crystal on top. Z-up, front -Y, base at z=0. ~2 m.
+flat()
+plinth = [box(1.2, 1.2, 0.25, at=(0, 0, 0.125)), box(0.9, 0.9, 0.2, at=(0, 0, 0.35))] | mat("shrine_stone_dark", color=(0.45, 0.44, 0.5), roughness=0.95)
+obelisk = [box(0.5, 0.5, 0.9, at=(0, 0, 0.9)), box(0.4, 0.4, 0.3, at=(0, 0, 1.5)), box(0.56, 0.56, 0.08, at=(0, 0, 1.64))] | mat("shrine_stone", color=(0.68, 0.66, 0.72), roughness=0.9)
+runes = [box(0.07, 0.02, 0.5, at=[(0, -0.255, 0.95), (0, 0.255, 0.95)]), box(0.12, 0.02, 0.06, at=[(0.08, -0.255, 1.12), (-0.08, -0.255, 0.8), (0.08, 0.255, 1.12), (-0.08, 0.255, 0.8)]),
+         box(0.02, 0.07, 0.5, at=[(0.255, 0, 0.95), (-0.255, 0, 0.95)]), box(0.02, 0.12, 0.06, at=[(0.255, 0.08, 1.12), (0.255, -0.08, 0.8), (-0.255, 0.08, 1.12), (-0.255, -0.08, 0.8)]),
+         box(0.1, 0.1, 0.1) | rot(0, 45, 0) | move(0, -0.255, 1.3), box(0.1, 0.1, 0.1) | rot(0, 45, 0) | move(0, 0.255, 1.3)]
+  | mat("glow_rune", color=(0.4, 0.95, 1.0), emissive=(0.15, 0.85, 1.0), emissive_strength=1.5)
+crystal = box(0.24, 0.24, 0.24) | rot(0, 0, 45) | rot(54.7356, 0, 0) | move(0, 0, 1.88) | mat("glow_crystal", color=(0.55, 0.9, 1.0), emissive=(0.3, 0.85, 1.0), emissive_strength=2.0)

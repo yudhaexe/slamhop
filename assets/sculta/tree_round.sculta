@@ -1,0 +1,5 @@
+# Round-canopy tree (Forest / Canyon). Exactly two parts: trunk and leaves (leaves pivot at the trunk top). Z-up, base at z=0. ~5 m.
+flat()
+trunk = [box(0.7, 0.7, 2.6, at=(0, 0, 1.3)), box(0.9, 0.9, 0.3, at=(0, 0, 0.15))] | mat("bark_round", color=(0.5, 0.32, 0.18), roughness=0.95)
+leaves = [box(3.0, 3.0, 1.6, at=(0, 0, 3.2)), box(2.4, 2.4, 0.7, at=(0, 0, 4.3)), box(3.4, 2.2, 1.1, at=(0, 0, 3.1)), box(2.2, 3.4, 1.1, at=(0, 0, 3.1)), box(1.4, 1.4, 0.4, at=(0.2, -0.2, 4.8))]
+  | mat("leaf_round", color=(0.4, 0.72, 0.26), roughness=0.9) | pivot((0, 0, 2.6))

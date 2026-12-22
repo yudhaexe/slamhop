@@ -1,0 +1,21 @@
+# Leaper: purple frog-like jumper with long folded back legs. Z-up, front -Y, feet at z=0. ~1.3 m, r 0.55.
+# arm_l / arm_r are the short front legs.
+flat()
+body = [box(0.6, 0.66, 0.46, at=(0, 0.02, 0.72)), box(0.5, 0.4, 0.14, at=(0, 0.12, 0.5))]
+  | mat("leaper_skin", color=(0.55, 0.25, 0.85), roughness=0.75) | pivot((0, 0.15, 0.46))
+body__belly = box(0.44, 0.04, 0.34, at=(0, -0.32, 0.68)) | mat("leaper_belly", color=(0.92, 0.8, 1.0), roughness=0.8) | pivot((0, 0.15, 0.46))
+body__spots = box(0.14, 0.14, 0.04, at=[(0.15, 0.1, 0.96), (-0.12, 0.24, 0.96), (0.02, -0.1, 0.96)])
+  | mat("glow_spot", color=(1.0, 0.45, 0.85), emissive=(0.9, 0.25, 0.7)) | pivot((0, 0.15, 0.46))
+head = box(0.7, 0.56, 0.24, at=(0, -0.16, 1.07)) | mat("leaper_skin", color=(0.55, 0.25, 0.85), roughness=0.75) | pivot((0, -0.08, 0.95))
+head__mouth = box(0.6, 0.02, 0.03, at=(0, -0.445, 1.02)) | mat("leaper_dark", color=(0.25, 0.08, 0.4), roughness=0.8) | pivot((0, -0.08, 0.95))
+head__eyes = box(0.18, 0.18, 0.16, at=[(0.22, -0.26, 1.25), (-0.22, -0.26, 1.25)])
+  | mat("glow_eye_lime", color=(0.85, 1.0, 0.3), emissive=(0.6, 1.0, 0.1)) | pivot((0, -0.08, 0.95))
+head__pupils = box(0.06, 0.02, 0.1, at=[(0.22, -0.355, 1.25), (-0.22, -0.355, 1.25)]) | mat("leaper_dark", color=(0.25, 0.08, 0.4), roughness=0.8) | pivot((0, -0.08, 0.95))
+leg_l = [box(0.2, 0.5, 0.2, at=(0.36, 0.0, 0.38)), box(0.16, 0.16, 0.36, at=(0.38, 0.28, 0.21)), box(0.24, 0.52, 0.06, at=(0.38, 0.06, 0.03))]
+  | mat("leaper_skin", color=(0.55, 0.25, 0.85), roughness=0.75) | pivot((0.3, 0.2, 0.48))
+leg_r = [box(0.2, 0.5, 0.2, at=(-0.36, 0.0, 0.38)), box(0.16, 0.16, 0.36, at=(-0.38, 0.28, 0.21)), box(0.24, 0.52, 0.06, at=(-0.38, 0.06, 0.03))]
+  | mat("leaper_skin", color=(0.55, 0.25, 0.85), roughness=0.75) | pivot((-0.3, 0.2, 0.48))
+arm_l = [box(0.12, 0.14, 0.5, at=(0.24, -0.28, 0.3)), box(0.2, 0.2, 0.05, at=(0.25, -0.32, 0.025))]
+  | mat("leaper_dark", color=(0.25, 0.08, 0.4), roughness=0.8) | pivot((0.22, -0.26, 0.56))
+arm_r = [box(0.12, 0.14, 0.5, at=(-0.24, -0.28, 0.3)), box(0.2, 0.2, 0.05, at=(-0.25, -0.32, 0.025))]
+  | mat("leaper_dark", color=(0.25, 0.08, 0.4), roughness=0.8) | pivot((-0.22, -0.26, 0.56))

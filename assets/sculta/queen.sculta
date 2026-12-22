@@ -1,0 +1,30 @@
+# Queen (boss): flying hive-queen insect. Z-up, front -Y, abdomen tip near z=0. ~4 m, r 1.8.
+# Flies, so no legs. Abdomen moves with the body (body__abdomen).
+flat()
+body = [box(1.1, 1.0, 1.0, at=(0, 0, 2.4)), box(0.8, 0.7, 0.3, at=(0, -0.1, 1.85))]
+  | mat("queen_gold", color=(1.0, 0.72, 0.12), metallic=0.3, roughness=0.45) | pivot((0, 0, 2.0))
+body__abdomen = [box(1.3, 1.1, 0.7, at=(0, 0.75, 1.8)), box(1.2, 1.0, 0.6, at=(0, 1.1, 1.25)), box(0.9, 0.8, 0.5, at=(0, 1.35, 0.78)), box(0.5, 0.5, 0.4, at=(0, 1.5, 0.4)), box(0.16, 0.16, 0.2, at=(0, 1.55, 0.1))]
+  | mat("queen_gold", color=(1.0, 0.72, 0.12), metallic=0.3, roughness=0.45) | pivot((0, 0, 2.0))
+body__stripes = [box(1.34, 1.14, 0.12, at=(0, 0.75, 1.55)), box(1.24, 1.04, 0.12, at=(0, 1.1, 1.05)), box(0.94, 0.84, 0.1, at=(0, 1.35, 0.62))]
+  | mat("queen_chitin", color=(0.22, 0.1, 0.2), roughness=0.5) | pivot((0, 0, 2.0))
+body__glands = box(0.3, 0.06, 0.3, at=[(0.35, 1.62, 1.25), (-0.35, 1.62, 1.25)]) | mat("glow_hive", color=(1.0, 0.3, 0.85), emissive=(1.0, 0.15, 0.75), emissive_strength=1.5) | pivot((0, 0, 2.0))
+head = [box(0.8, 0.7, 0.6, at=(0, -0.75, 3.1)), box(0.5, 0.3, 0.25, at=(0, -1.15, 2.9))]
+  | mat("queen_chitin", color=(0.22, 0.1, 0.2), roughness=0.5) | pivot((0, -0.45, 2.85))
+head__eyes = box(0.28, 0.12, 0.3, at=[(0.3, -1.1, 3.18), (-0.3, -1.1, 3.18)])
+  | mat("glow_hive", color=(1.0, 0.3, 0.85), emissive=(1.0, 0.15, 0.75), emissive_strength=1.5) | pivot((0, -0.45, 2.85))
+head__crown = [box(0.84, 0.74, 0.14, at=(0, -0.75, 3.45)), box(0.14, 0.14, 0.4, at=[(0, -1.0, 3.7), (0.3, -0.85, 3.62), (-0.3, -0.85, 3.62)])]
+  | mat("queen_gold", color=(1.0, 0.72, 0.12), metallic=0.3, roughness=0.45) | pivot((0, -0.45, 2.85))
+head__antennae = [box(0.06, 0.06, 0.5, at=[(0.22, -0.95, 3.75), (-0.22, -0.95, 3.75)]), box(0.06, 0.3, 0.06, at=[(0.22, -1.08, 4.0), (-0.22, -1.08, 4.0)])]
+  | mat("queen_chitin", color=(0.22, 0.1, 0.2), roughness=0.5) | pivot((0, -0.45, 2.85))
+wing_l = [box(1.7, 0.04, 0.8, at=(1.3, 0.4, 3.3)), box(1.2, 0.04, 0.5, at=(1.05, 0.45, 2.75))]
+  | mat("queen_wing", color=(0.75, 0.95, 1.0), alpha=0.55, roughness=0.2, double_sided=true) | pivot((0.45, 0.4, 2.85))
+wing_r = [box(1.7, 0.04, 0.8, at=(-1.3, 0.4, 3.3)), box(1.2, 0.04, 0.5, at=(-1.05, 0.45, 2.75))]
+  | mat("queen_wing", color=(0.75, 0.95, 1.0), alpha=0.55, roughness=0.2, double_sided=true) | pivot((-0.45, 0.4, 2.85))
+arm_l = [box(0.22, 0.22, 0.7, at=(0.7, -0.35, 2.25)), box(0.2, 0.7, 0.2, at=(0.7, -0.6, 1.9))]
+  | mat("queen_chitin", color=(0.22, 0.1, 0.2), roughness=0.5) | pivot((0.55, -0.35, 2.55))
+arm_l__claw = [box(0.12, 0.5, 0.14, at=(0.7, -1.18, 1.95)), box(0.1, 0.12, 0.26, at=(0.7, -1.38, 2.12))]
+  | mat("queen_gold", color=(1.0, 0.72, 0.12), metallic=0.3, roughness=0.45) | pivot((0.55, -0.35, 2.55))
+arm_r = [box(0.22, 0.22, 0.7, at=(-0.7, -0.35, 2.25)), box(0.2, 0.7, 0.2, at=(-0.7, -0.6, 1.9))]
+  | mat("queen_chitin", color=(0.22, 0.1, 0.2), roughness=0.5) | pivot((-0.55, -0.35, 2.55))
+arm_r__claw = [box(0.12, 0.5, 0.14, at=(-0.7, -1.18, 1.95)), box(0.1, 0.12, 0.26, at=(-0.7, -1.38, 2.12))]
+  | mat("queen_gold", color=(1.0, 0.72, 0.12), metallic=0.3, roughness=0.45) | pivot((-0.55, -0.35, 2.55))

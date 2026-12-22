@@ -1,0 +1,25 @@
+# Brute: big red ogre with a club. Z-up, front -Y, feet at z=0. ~2.4 m, r 1.1.
+flat()
+body = [box(1.3, 0.85, 0.9, at=(0, 0, 1.42)), box(1.0, 0.3, 0.6, at=(0, -0.48, 1.22)), box(1.0, 0.7, 0.2, at=(0, 0, 0.9))]
+  | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((0, 0, 0.82))
+body__belt = [box(1.06, 0.76, 0.2, at=(0, 0, 0.92)), box(0.44, 0.06, 0.4, at=(0, -0.4, 0.72))]
+  | mat("brute_hide", color=(0.45, 0.3, 0.18), roughness=0.9) | pivot((0, 0, 0.82))
+body__strap = box(0.2, 0.9, 1.0) | rot(0, 40, 0) | move(0, 0, 1.42) | mat("brute_hide", color=(0.45, 0.3, 0.18), roughness=0.9) | pivot((0, 0, 0.82))
+head = box(0.7, 0.6, 0.55, at=(0, -0.22, 2.12)) | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((0, -0.12, 1.86))
+head__brow = box(0.74, 0.1, 0.1, at=(0, -0.54, 2.22)) | mat("brute_dark", color=(0.35, 0.1, 0.08), roughness=0.85) | pivot((0, -0.12, 1.86))
+head__tusks = [box(0.1, 0.1, 0.2, at=[(0.22, -0.55, 2.0), (-0.22, -0.55, 2.0)]), box(0.1, 0.1, 0.18, at=[(0.3, -0.12, 2.46), (-0.3, -0.12, 2.46)])]
+  | mat("bone", color=(0.95, 0.9, 0.75), roughness=0.6) | pivot((0, -0.12, 1.86))
+head__eyes = box(0.14, 0.02, 0.08, at=[(0.17, -0.53, 2.14), (-0.17, -0.53, 2.14)])
+  | mat("glow_eye_yellow", color=(1.0, 0.92, 0.3), emissive=(1.0, 0.8, 0.1)) | pivot((0, -0.12, 1.86))
+arm_l = [box(0.38, 0.42, 0.85, at=(0.84, 0, 1.3)), box(0.46, 0.5, 0.36, at=(0.85, -0.02, 0.74))]
+  | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((0.78, 0, 1.7))
+arm_l__pad = box(0.52, 0.56, 0.22, at=(0.86, 0, 1.74)) | mat("brute_iron", color=(0.45, 0.47, 0.52), metallic=0.6, roughness=0.5) | pivot((0.78, 0, 1.7))
+arm_r = [box(0.38, 0.42, 0.85, at=(-0.84, 0, 1.3)), box(0.46, 0.5, 0.36, at=(-0.85, -0.02, 0.74))]
+  | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((-0.78, 0, 1.7))
+arm_r__club = [box(0.14, 0.7, 0.14, at=(-0.85, -0.5, 0.74)), box(0.36, 0.62, 0.36, at=(-0.85, -1.08, 0.76))]
+  | mat("brute_wood", color=(0.55, 0.36, 0.18), roughness=0.9) | pivot((-0.78, 0, 1.7))
+arm_r__spikes = box(0.44, 0.1, 0.1, at=[(-0.85, -0.92, 0.76), (-0.85, -1.22, 0.76)]) | mat("brute_iron", color=(0.45, 0.47, 0.52), metallic=0.6, roughness=0.5) | pivot((-0.78, 0, 1.7))
+leg_l = [box(0.42, 0.46, 0.66, at=(0.34, 0, 0.49)), box(0.48, 0.62, 0.16, at=(0.34, -0.08, 0.08))]
+  | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((0.34, 0, 0.82))
+leg_r = [box(0.42, 0.46, 0.66, at=(-0.34, 0, 0.49)), box(0.48, 0.62, 0.16, at=(-0.34, -0.08, 0.08))]
+  | mat("brute_skin", color=(0.85, 0.24, 0.18), roughness=0.85) | pivot((-0.34, 0, 0.82))

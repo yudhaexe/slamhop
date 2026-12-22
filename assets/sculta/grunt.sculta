@@ -1,0 +1,24 @@
+# Grunt: stocky green horned brute. Z-up, front -Y, feet at z=0. ~1.3 m, r 0.6.
+flat()
+body = [box(0.8, 0.55, 0.5, at=(0, 0, 0.66)), box(0.66, 0.5, 0.14, at=(0, 0, 0.38))]
+  | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((0, 0, 0.35))
+body__belly = box(0.5, 0.04, 0.3, at=(0, -0.28, 0.6)) | mat("grunt_belly", color=(0.72, 0.86, 0.45), roughness=0.85) | pivot((0, 0, 0.35))
+body__cloth = [box(0.84, 0.59, 0.14, at=(0, 0, 0.42)), box(0.3, 0.04, 0.24, at=(0, -0.3, 0.3))]
+  | mat("grunt_cloth", color=(0.48, 0.3, 0.16), roughness=0.9) | pivot((0, 0, 0.35))
+head = box(0.54, 0.48, 0.36, at=(0, -0.08, 1.09)) | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((0, -0.04, 0.91))
+head__brow = box(0.56, 0.08, 0.08, at=(0, -0.34, 1.17)) | mat("grunt_dark", color=(0.22, 0.4, 0.14), roughness=0.85) | pivot((0, -0.04, 0.91))
+head__horns = [box(0.1, 0.1, 0.16, at=[(0.2, -0.04, 1.34), (-0.2, -0.04, 1.34)]), box(0.08, 0.08, 0.1, at=[(0.24, -0.04, 1.46), (-0.24, -0.04, 1.46)]),
+               box(0.06, 0.06, 0.1, at=[(0.13, -0.34, 0.99), (-0.13, -0.34, 0.99)])]
+  | mat("bone", color=(0.95, 0.9, 0.75), roughness=0.6) | pivot((0, -0.04, 0.91))
+head__eyes = box(0.1, 0.02, 0.07, at=[(0.13, -0.33, 1.1), (-0.13, -0.33, 1.1)])
+  | mat("glow_eye_yellow", color=(1.0, 0.92, 0.3), emissive=(1.0, 0.8, 0.1)) | pivot((0, -0.04, 0.91))
+arm_l = [box(0.22, 0.24, 0.46, at=(0.52, -0.02, 0.66)), box(0.28, 0.3, 0.2, at=(0.53, -0.04, 0.34))]
+  | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((0.48, -0.02, 0.86))
+arm_r = [box(0.22, 0.24, 0.46, at=(-0.52, -0.02, 0.66)), box(0.28, 0.3, 0.2, at=(-0.53, -0.04, 0.34))]
+  | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((-0.48, -0.02, 0.86))
+arm_l__band = box(0.24, 0.26, 0.06, at=(0.52, -0.02, 0.5)) | mat("grunt_cloth", color=(0.48, 0.3, 0.16), roughness=0.9) | pivot((0.48, -0.02, 0.86))
+arm_r__band = box(0.24, 0.26, 0.06, at=(-0.52, -0.02, 0.5)) | mat("grunt_cloth", color=(0.48, 0.3, 0.16), roughness=0.9) | pivot((-0.48, -0.02, 0.86))
+leg_l = [box(0.26, 0.28, 0.3, at=(0.2, 0, 0.2)), box(0.3, 0.38, 0.08, at=(0.2, -0.05, 0.04))]
+  | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((0.2, 0, 0.35))
+leg_r = [box(0.26, 0.28, 0.3, at=(-0.2, 0, 0.2)), box(0.3, 0.38, 0.08, at=(-0.2, -0.05, 0.04))]
+  | mat("grunt_skin", color=(0.42, 0.72, 0.25), roughness=0.85) | pivot((-0.2, 0, 0.35))
