@@ -1,7 +1,8 @@
 //! Compact little-endian binary protocol shared by client and server.
 use crate::math::{v3, V3};
 use crate::config::*;
-use crate::world::{Card, Event, Stats, World};
+use crate::content::{H_LASER, H_MARK};
+use crate::world::{Card, Event, Stats, World, S_SLOT};
 
 const Q: f32 = 50.0; // position quantum: 2 cm
 
@@ -88,7 +89,10 @@ pub enum C2S {
     State { pos: V3, yaw: f32, flags: u8 },
     Pick(u8),
     Interact,
-    Start,
+    /// boss_after: the room's boss interval in seconds.
+    Start { boss_after: u16, diff: u8 },
+    /// Round-trip probe: the server echoes `t` back as S2C::Pong.
+    Ping(f32),
     Slam(f32),
     Reroll,
 }
@@ -112,7 +116,15 @@ pub fn encode_c2s(m: &C2S) -> Vec<u8> {
             w.u8(*i);
         }
         C2S::Interact => w.u8(4),
-        C2S::Start => w.u8(5),
+        C2S::Start { boss_after, diff } => {
+            w.u8(5);
+            w.u16(*boss_after);
+            w.u8(*diff);
+        }
+        C2S::Ping(t) => {
+            w.u8(8);
+            w.f32(*t);
+        }
         C2S::Slam(p) => {
             w.u8(6);
             w.f32(*p);
@@ -136,7 +148,8 @@ pub fn decode_c2s(b: &[u8]) -> Option<C2S> {
         },
         3 => C2S::Pick(r.u8()?),
         4 => C2S::Interact,
-        5 => C2S::Start,
+        5 => C2S::Start { boss_after: r.u16()?, diff: r.u8()? },
+        8 => C2S::Ping(r.f32()?),
         6 => C2S::Slam(r.f32()?),
         7 => C2S::Reroll,
         _ => return None,
@@ -191,6 +204,7 @@ pub struct SnapThing {
 pub struct SnapChest {
     pub pos: V3,
     pub free: bool,
+    pub tier: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,6 +233,12 @@ pub struct Me {
     pub tomes: Vec<(u8, u8)>,
     pub cards: Vec<Card>,
     pub queued: u8,
+    pub combo: u16,
+    /// Share of the combo window left, 0..1.
+    pub combo_left: f32,
+    pub pity: u8,
+    /// Seconds left on a skull curse.
+    pub curse: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -237,11 +257,12 @@ pub struct Snapshot {
     pub bosses: u32,
     pub boss_warn: f32,
     /// Level the team needs for the next boss.
-    pub boss_level: u32,
+    /// Seconds until the boss call.
+    pub boss_in: u32,
+    pub diff: u8,
     pub altar_ready: bool,
     /// 0..1
     pub altar: f32,
-    pub overtime: f32,
     pub exit_timer: f32,
     /// Current enemy strength multiplier (HUD "danger").
     pub mult: f32,
@@ -261,12 +282,14 @@ pub struct Snapshot {
 pub const S_WELCOME: u8 = 1;
 pub const S_SNAP: u8 = 2;
 pub const S_FULL: u8 = 3;
+pub const S_PONG: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum S2C {
     Welcome(u8),
     Full,
     Snap(Box<Snapshot>),
+    Pong(f32),
 }
 
 pub fn encode_welcome(pid: u8) -> Vec<u8> {
@@ -274,6 +297,11 @@ pub fn encode_welcome(pid: u8) -> Vec<u8> {
 }
 pub fn encode_full() -> Vec<u8> {
     vec![S_FULL]
+}
+pub fn encode_pong(t: f32) -> Vec<u8> {
+    let mut v = vec![S_PONG];
+    v.extend_from_slice(&t.to_le_bytes());
+    v
 }
 
 fn u8f(v: f32) -> u8 {
@@ -298,9 +326,9 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
     w.u32(world.kills);
     w.u16(world.bosses_killed.min(65535) as u16);
     w.f32(world.boss_warn);
-    w.u16(world.next_boss_level().min(65535) as u16);
-    w.u8(u8f(world.altar / ALTAR_CHARGE));
-    w.f32(world.overtime());
+    w.u16(world.boss_in().ceil().min(65535.0) as u16);
+    w.u8(world.diff);
+    w.u8(u8f(world.altar / BOSS_TELEPORT_DELAY));
     w.f32(world.exit_timer.max(0.0));
     w.f32(world.mult());
     match world.boss() {
@@ -332,7 +360,7 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
         w.u8(p.weapons.len() as u8);
         for x in &p.weapons {
             w.u8(x.kind);
-            w.u8(x.level);
+            w.u8(x.level | (x.evo << 4));
         }
     }
 
@@ -346,8 +374,10 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
     for e in es {
         w.u16(e.id);
         w.u8(e.kind);
-        w.u8(e.elite as u8 | ((e.slow > 0.0) as u8) << 1 | e.state.min(3) << 2);
-        w.u8(e.affix);
+        // "slowed" also marks a shielded boss (Berlapis): both tint blue on clients.
+        w.u8(e.elite as u8 | ((e.slow > 0.0 || e.shield > 0.0) as u8) << 1 | e.state.min(3) << 2);
+        // Bosses carry no affix: the byte holds their variation bits (MOD_*) instead.
+        w.u8(if crate::content::is_boss(e.kind) { e.mods } else { e.affix });
         w.qv(e.pos);
         w.u8(u8f(e.hp / e.max_hp).max(1));
     }
@@ -358,12 +388,22 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
         w.u8(p.kind);
         w.qv(p.pos);
     }
-    let hz: Vec<_> = world.hazards.iter().filter(|h| seen(h.pos)).collect();
+    // Lasers cross the whole map, so everyone gets them.
+    let hz: Vec<_> = world.hazards.iter().filter(|h| h.kind == H_LASER || h.kind == H_MARK || seen(h.pos)).collect();
     w.u16(hz.len() as u16);
     for h in hz {
         w.u8(h.kind);
-        w.qv(h.pos);
-        w.q(h.r);
+        if h.kind == H_LASER {
+            w.qv(v3(h.pos.x, h.vel.x, h.pos.z));
+            w.q((h.life - LASER_FIRE).max(0.0));
+        } else if h.kind == H_MARK {
+            let y = if h.vel.y > 0.0 { h.vel.x + 10.0 * h.vel.y } else { -h.life.max(0.0) };
+            w.qv(v3(h.pos.x, y, h.pos.z));
+            w.q(h.r);
+        } else {
+            w.qv(h.pos);
+            w.q(h.r);
+        }
     }
     let pk: Vec<_> = world.pickups.iter().filter(|k| seen(k.pos)).collect();
     w.u16(pk.len() as u16);
@@ -374,14 +414,15 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
     w.u8(world.chests.len().min(255) as u8);
     for c in world.chests.iter().take(255) {
         w.qv(c.pos);
-        w.u8(c.free as u8);
+        w.u8(c.free as u8 | c.tier << 1);
     }
     w.u8(world.shrines.len().min(255) as u8);
     for s in world.shrines.iter().take(255) {
         w.u8(s.kind);
         w.qv(s.pos);
         w.u8(s.used as u8);
-        w.u8(u8f(s.charge / SHRINE_CHARGE));
+        // Slot shrines send the share of spins used instead of a charge.
+        w.u8(u8f(if s.kind == S_SLOT { s.spins as f32 / SLOT_SPINS as f32 } else { s.charge / SHRINE_CHARGE }));
     }
     w.u16(world.events.len() as u16);
     for e in &world.events {
@@ -419,7 +460,8 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
             w.u8(p.weapons.len() as u8);
             for x in &p.weapons {
                 w.u8(x.kind);
-                w.u8(x.level);
+                // Low nibble level, high nibble evolution.
+                w.u8(x.level | (x.evo << 4));
             }
             w.u8(p.tomes.len() as u8);
             for &(t, l) in &p.tomes {
@@ -434,6 +476,10 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
                 w.u8(c.q);
             }
             w.u8(p.queue.len().min(255) as u8);
+            w.u16(p.combo.min(65535) as u16);
+            w.u8(u8f(p.combo_left / COMBO_WINDOW));
+            w.u8(p.pity);
+            w.u8(p.curse.ceil() as u8);
         }
         None => w.u8(0),
     }
@@ -450,6 +496,7 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
     match r.u8()? {
         S_WELCOME => return Some(S2C::Welcome(r.u8()?)),
         S_FULL => return Some(S2C::Full),
+        S_PONG => return Some(S2C::Pong(r.f32()?)),
         S_SNAP => {}
         _ => return None,
     }
@@ -464,9 +511,9 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
     let kills = r.u32()?;
     let bosses = r.u16()? as u32;
     let boss_warn = r.f32()?;
-    let boss_level = r.u16()? as u32;
+    let boss_in = r.u16()? as u32;
+    let diff = r.u8()?;
     let altar = r.u8()? as f32 / 255.0;
-    let overtime = r.f32()?;
     let exit_timer = r.f32()?;
     let mult = r.f32()?;
     let boss = if r.u8()? == 1 {
@@ -555,10 +602,9 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
     let n = r.u8()?;
     let chests = (0..n)
         .map(|_| {
-            Some(SnapChest {
-                pos: r.qv()?,
-                free: r.u8()? != 0,
-            })
+            let pos = r.qv()?;
+            let b = r.u8()?;
+            Some(SnapChest { pos, free: b & 1 != 0, tier: b >> 1 })
         })
         .collect::<Option<Vec<_>>>()?;
     let n = r.u8()?;
@@ -649,6 +695,10 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
             tomes,
             cards,
             queued: r.u8()?,
+            combo: r.u16()?,
+            combo_left: r.u8()? as f32 / 255.0,
+            pity: r.u8()?,
+            curse: r.u8()?,
         })
     } else {
         None
@@ -669,9 +719,9 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
         kills,
         bosses,
         boss_warn,
-        boss_level,
+        boss_in,
+        diff,
         altar,
-        overtime,
         exit_timer,
         mult,
         boss,

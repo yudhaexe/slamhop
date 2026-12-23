@@ -2,11 +2,18 @@ import init, { Game } from './pkg/client.js';
 import { Renderer } from './render.js';
 import { Hud } from './hud.js';
 import { WEAPONS, DEBRIS_COLOR, EV } from './content.js';
-import { sfx } from './sfx.js';
+import { sfx, setVolume } from './sfx.js';
+import { Threats } from './threats.js';
+import { applyPopup } from './settings.js';
 import { createPhysics } from './physics.js';
 import { createTouch, goFullscreen } from './touch.js';
 import { MapView } from './mapview.js';
 import { settingsPanel } from './settingsui.js';
+import { Tutorial } from './tutorial.js';
+import { watch as watchCheats, ENABLED as ANTICHEAT } from './anticheat.js';
+import { translatePage, t } from './i18n.js';
+
+translatePage();
 
 const $ = (id) => document.getElementById(id);
 const screens = ['loading', 'menu', 'board'];
@@ -18,6 +25,9 @@ await renderer.load((k) => { $('loadbar').style.width = `${k * 90}%`; });
 renderer.applyLook();
 const mapView = new MapView();
 const settings = settingsPanel(renderer);
+setVolume(renderer.fx.settings.volume);
+applyPopup(renderer.fx.settings);
+const tutorial = new Tutorial();
 const physics = await createPhysics();
 $('loadbar').style.width = '100%';
 const STEP = 1 / 120;
@@ -49,7 +59,7 @@ $('btn-solo').onclick = () => play({ online: true, code: roomCode(), autostart: 
 $('btn-create').onclick = () => play({ online: true, code: roomCode() });
 $('btn-join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
-  if (!/^[A-Z0-9]{3,8}$/.test(code)) { $('menu-msg').textContent = 'Kode room 3–8 huruf/angka.'; return; }
+  if (!/^[A-Z0-9]{3,8}$/.test(code)) { $('menu-msg').textContent = t('Kode room 3–8 huruf/angka.', 'Room code: 3–8 letters/digits.'); return; }
   play({ online: true, code });
 };
 $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
@@ -59,56 +69,135 @@ $('btn-settings').onclick = () => settings.toggle(true);
 $('btn-hud-settings').onclick = () => settings.toggle(true);
 $('btn-board-back').onclick = () => showScreen('menu');
 $('btn-menu').onclick = () => leave();
-$('btn-again').onclick = () => session?.game.start();
-$('btn-start').onclick = () => session?.game.start();
+// Leaving mid-run: two clicks, so a stray click does not end the run.
+const exitBtn = $('settings-exit');
+const openSettings = settings.toggle;
+settings.toggle = (on) => {
+  if (on !== false && document.pointerLockElement) document.exitPointerLock();
+  // No walking away from the Guardian.
+  exitBtn.hidden = !session || !!session.punished;
+  exitBtn.textContent = t('Keluar ke menu', 'Exit to menu');
+  exitBtn.dataset.armed = '';
+  openSettings(on);
+};
+exitBtn.onclick = () => {
+  if (!exitBtn.dataset.armed) { exitBtn.dataset.armed = '1'; exitBtn.textContent = t('Klik lagi: run berakhir', 'Click again: run ends'); return; }
+  settings.toggle(false);
+  leave();
+};
+// Boss interval for runs this player starts (solo, offline, or Mulai in a room), sent with Start.
+const bossEvery = $('boss-every');
+bossEvery.value = localStorage['slamhop.bossEvery'] ?? '5';
+bossEvery.onchange = () => { localStorage['slamhop.bossEvery'] = bossEvery.value; };
+const difficulty = $('difficulty');
+difficulty.value = localStorage['slamhop.difficulty'] ?? '1';
+difficulty.onchange = () => { localStorage['slamhop.difficulty'] = difficulty.value; };
+const startRun = () => session?.game.start(Number(bossEvery.value) * 60, Number(difficulty.value));
+const threats = new Threats($('threats'));
+let pingAt = 0;
+$('btn-again').onclick = startRun;
+$('btn-start').onclick = startRun;
 $('btn-lobby-leave').onclick = () => leave();
 
 async function showBoard() {
   showScreen('board');
-  $('board-rows').innerHTML = '<tr><td colspan="9">Memuat…</td></tr>';
+  $('board-rows').innerHTML = t('<tr><td colspan="9">Memuat…</td></tr>', '<tr><td colspan="9">Loading…</td></tr>');
   try {
     const rows = await (await fetch('/api/leaderboard')).json();
     const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     $('board-rows').innerHTML = rows.length
-      ? rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.team)}</td><td>${r.players.map(esc).join(', ')}</td><td>${r.score.toLocaleString('id-ID')}</td><td>${r.stage || '-'}</td><td>${r.level}</td><td>${fmt(r.time)}</td><td>${r.bosses}</td><td>${r.kills}</td></tr>`).join('')
-      : '<tr><td colspan="9">Belum ada sesi. Jadilah yang pertama!</td></tr>';
+      ? rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.team)}</td><td>${r.players.map(esc).join(', ')}</td><td>${r.score.toLocaleString(t('id-ID', 'en-US'))}</td><td>${r.stage || '-'}</td><td>${r.level}</td><td>${fmt(r.time)}</td><td>${r.bosses}</td><td>${r.kills}</td></tr>`).join('')
+      : t('<tr><td colspan="9">Belum ada sesi. Jadilah yang pertama!</td></tr>', '<tr><td colspan="9">No sessions yet. Be the first!</td></tr>');
   } catch {
-    $('board-rows').innerHTML = '<tr><td colspan="9">Leaderboard tidak bisa dimuat (server offline?).</td></tr>';
+    $('board-rows').innerHTML = t('<tr><td colspan="9">Leaderboard tidak bisa dimuat (server offline?).</td></tr>', '<tr><td colspan="9">Could not load the leaderboard (server offline?).</td></tr>');
   }
 }
 
 // ---------------------------------------------------------------- input (keyboard only)
-// WASD move (walk) · Shift sprint (toggle or hold, see settings) · F dodge · Space jump · C slide · arrows camera
+// WASD move (walk) · Shift sprint (toggle or hold, see settings) · CapsLock/F dodge · Space jump · C/Ctrl slide · arrows camera
 // E chest/shrine · 1-3 upgrade · R reroll · M map · O settings · Enter start · Esc close panel / leave (lobby/game over) · Tab team
 // Touch: see touch.js
 const keys = new Set();
 let camYaw = 0, camPitch = 0.3, tab = false, sprint = false;
+// Mouse (pointer lock): move = camera, left button = slide (held), right button = dodge.
+let mouseSlide = false, mouseDodge = 0;
+const canvas = $('c');
+const mouseLocked = () => document.pointerLockElement === canvas;
+const canLock = () => session?.h?.started && !session.h.over && !settings.open && !mapView.open && $('cards').classList.contains('hidden');
+addEventListener('mousedown', (e) => {
+  if (!session) return;
+  if (!mouseLocked()) {
+    if (e.target === canvas && canLock()) canvas.requestPointerLock?.()?.catch?.(() => {});
+    return;
+  }
+  if (e.button === 0) mouseSlide = true;
+  if (e.button === 2) mouseDodge = performance.now() + 150;
+});
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseSlide = false; });
+addEventListener('mousemove', (e) => {
+  if (!mouseLocked()) return;
+  const k = 0.0024 * renderer.fx.settings.mouseSens;
+  camYaw -= e.movementX * k;
+  camPitch = Math.max(-0.3, Math.min(1.1, camPitch + e.movementY * k * (renderer.fx.settings.invertY ? -1 : 1)));
+});
+// The browser eats Esc to release the cursor, so losing the lock mid-run opens settings (pause menu).
+addEventListener('pointerlockchange', () => {
+  mouseSlide = false;
+  if (!mouseLocked() && session?.h?.started && !session.h.over && !settings.open && $('cards').classList.contains('hidden')) settings.toggle(true);
+});
 // Hold mode: Shift held. The touch Sprint button stays a toggle in both modes (holding it while steering is awkward).
 const sprinting = () => sprint || (renderer.fx.settings.sprintMode === 'hold' && (keys.has('ShiftLeft') || keys.has('ShiftRight')));
 const toggleSprint = () => { sprint = !sprint; $('t-sprint').setAttribute('aria-pressed', sprint); };
-const touch = createTouch({ onSprint: toggleSprint, onUse: () => session?.game.interact(), onMap: () => mapView.toggle() });
+const touch = createTouch({ onSprint: toggleSprint, onUse: () => { session?.game.interact(); tutorial.mark('use'); }, onMap: () => mapView.toggle() });
+let capsDodge = 0;
 const GAME_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'KeyO' && !e.repeat) { settings.toggle(); return; }
   if (e.code === 'Escape' && (settings.open || mapView.open)) { settings.toggle(false); mapView.toggle(false); return; }
+  // Esc in a run opens settings (with "Keluar ke menu"); on the menu / game-over it still leaves.
+  if (e.code === 'Escape' && session?.h?.started && !session.h.over) { settings.toggle(true); return; }
   if (settings.open) return;
   if (!session) return;
-  if (e.code === 'KeyM' && !e.repeat) mapView.toggle();
+  if (e.code === 'KeyM' && !e.repeat) { mapView.toggle(); tutorial.mark('map'); }
+  if (e.code === 'KeyH' && !e.repeat) tutorial.toggle();
+  // CapsLock is a toggle key (macOS sends no keyup while it is held), so it fires a short dodge pulse instead of a hold.
+  if (e.code === 'CapsLock') capsDodge = performance.now() + 150;
   keys.add(e.code);
-  if (GAME_KEYS.has(e.code)) e.preventDefault();
+  // Ctrl is slide: keep Ctrl+R/D/S/F/E/H from reaching the browser (Ctrl+W is covered by the keyboard lock / leave prompt).
+  // Alt: alone it focuses the browser menu bar (input stops), Alt+letter opens menus; never wanted in a run.
+  if (GAME_KEYS.has(e.code) || e.ctrlKey || e.altKey) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Tab') tab = true;
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && renderer.fx.settings.sprintMode === 'toggle') toggleSprint();
-  if (e.code === 'KeyE') session.game.interact();
+  if (e.code === 'KeyE') { session.game.interact(); tutorial.mark('use'); }
   if (e.code === 'KeyR') { session.game.reroll(); sfx('pick'); }
   if (/^Digit[1234]$/.test(e.code)) hud.choose(Number(e.code.slice(5)) - 1);
-  if (e.code === 'Enter') { e.preventDefault(); session.game.start(); }
+  if (e.code === 'Enter') { e.preventDefault(); startRun(); }
   if (e.code === 'Escape' && session.h && (session.h.over || !session.h.started)) leave();
 });
-addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Tab') tab = false; });
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'Tab') tab = false;
+  // Releasing Alt is what moves focus to the menu bar on Windows.
+  if (session && (e.code === 'AltLeft' || e.code === 'AltRight')) e.preventDefault();
+});
+// In a run: Ctrl+wheel would zoom the page and right click opens the browser menu.
+addEventListener('wheel', (e) => { if (session && e.ctrlKey) e.preventDefault(); }, { passive: false });
+addEventListener('contextmenu', (e) => { if (session) e.preventDefault(); });
 addEventListener('blur', () => keys.clear());
+// Ctrl+W (slide while moving forward) closes the tab and pages cannot cancel it. In fullscreen the
+// Keyboard Lock API (Chromium) delivers it to the game; elsewhere the browser asks before leaving a run.
+// Fullscreen keyboard lock also swallows browser shortcuts built on these (Ctrl+W, Ctrl+Tab, Alt+Tab-free ones).
+const LOCK_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyE', 'KeyF', 'KeyR', 'KeyM', 'KeyH', 'KeyT', 'KeyN', 'Space', 'Tab', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight'];
+addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) navigator.keyboard?.lock?.(LOCK_KEYS).catch(() => {});
+  else navigator.keyboard?.unlock?.();
+});
+addEventListener('beforeunload', (e) => {
+  if (session?.h?.started && !session.h.over) e.preventDefault();
+});
 
 function pick(i) {
   if (!session) return;
@@ -120,7 +209,7 @@ function pick(i) {
 let session = null;
 const hud = new Hud(pick, () => { session?.game.reroll(); sfx('pick'); }, {
   // Gacha results: camera feel grows with rarity (legendary gets a small hit-stop).
-  onReveal: (r) => { if (r >= 2) renderer.fx.shake(r === 3 ? 0.35 : 0.15); if (r === 3) renderer.fx.stop(0.08); },
+  onReveal: (r) => { if (r >= 2) renderer.fx.shake(r === 3 ? 0.35 : 0.15); },
   reduceMotion: () => renderer.fx.settings.reduceMotion,
 });
 
@@ -134,6 +223,7 @@ function play(opts) {
   document.activeElement?.blur();
   showScreen(null);
   hud.show(true);
+  tutorial.start(document.body.classList.contains('touch'), renderer.fx.settings.sprintMode);
 }
 
 function connect() {
@@ -146,23 +236,28 @@ function connect() {
   ws.onmessage = (e) => s.game.on_message(new Uint8Array(e.data), performance.now());
   ws.onclose = () => {
     if (session !== s) return;
-    if (s.game.is_full()) return leave('Room penuh (maks 4 pemain).');
+    if (s.game.is_full()) return leave(t('Room penuh (maks 8 pemain).', 'Room is full (max 8 players).'));
     if (s.retries++ < 3) {
       // A new socket is a new player slot; the server already freed the old one.
       s.game = new Game(false, playerName(), weapon, 1);
       setTimeout(() => session === s && connect(), 500 * s.retries);
-    } else leave('Koneksi ke server putus.');
+    } else leave(t('Koneksi ke server putus.', 'Lost connection to the server.'));
   };
 }
 
 function leave(msg = '') {
   const s = session;
   session = null;
+  document.body.classList.remove('punished');
+  $('nocheat').classList.add('hidden');
+  $('devwarn').classList.add('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
   if (s?.ws) { s.ws.onclose = null; s.ws.close(); }
   s?.game.free();
   keys.clear();
   touch.reset();
   hud.show(false);
+  tutorial.show(false);
   mapView.toggle(false);
   renderer.setMap(menuGame);
   physics.buildMap(menuGame);
@@ -172,10 +267,22 @@ function leave(msg = '') {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
+const fpsEl = $('fps');
+let fpsFrames = 0, fpsAt = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  // FPS: averaged over half a second so the number is readable.
+  fpsFrames++;
+  if (now - fpsAt >= 500) {
+    const fps = Math.round((fpsFrames * 1000) / (now - fpsAt));
+    const ping = session?.online ? Math.round(session.game.ping()) : 0;
+    fpsEl.textContent = renderer.fx.settings.showFps ? `${fps} FPS${ping ? ` · ${ping} ms` : ''}` : '';
+    fpsEl.classList.toggle('low', fps < 45);
+    fpsFrames = 0;
+    fpsAt = now;
+  }
   const s = session;
   if (!s) {
     // Menu backdrop: slow orbit over the map's altar plaza.
@@ -200,9 +307,11 @@ function loop(now) {
   camPitch = Math.max(-0.3, Math.min(1.1, camPitch + lookPitch));
   const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.fwd;
   const right = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.right;
-  const slide = keys.has('KeyC') || touch.slide;
+  const slide = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || touch.slide || mouseSlide;
+  // Cards or game over need the cursor back.
+  if (mouseLocked() && !canLock()) document.exitPointerLock();
   const blocked = settings.open;
-  g.set_input(blocked ? 0 : fwd, blocked ? 0 : right, camYaw, !blocked && (keys.has('Space') || touch.jump), !blocked && slide, sprinting(), !blocked && (keys.has('KeyF') || touch.dodge));
+  g.set_input(blocked ? 0 : fwd, blocked ? 0 : right, camYaw, !blocked && (keys.has('Space') || touch.jump), !blocked && slide, sprinting(), !blocked && (keys.has('KeyF') || touch.dodge || performance.now() < Math.max(capsDodge, mouseDodge)));
 
   // Jolt moves the hero at a fixed 120 Hz; Rust decides the velocity before and reads the result after.
   if (g.take_teleport()) {
@@ -223,10 +332,18 @@ function loop(now) {
 
   const h = JSON.parse(g.hud());
   s.h = h;
-  if (s.autostart && !h.started && !h.over && h.me >= 0) { g.start(); s.autostart = false; }
+  if (s.autostart && !h.started && !h.over && h.me >= 0) { startRun(); s.autostart = false; }
+  if (s.punish && h.started) { s.game.punish(); s.punish = false; s.punished = true; document.body.classList.add('punished'); }
+  // The Guardian got them: no game-over card, just the message, then back to the menu.
+  if (s.punished && h.over && !s.caught) {
+    s.caught = true;
+    $('nocheat').classList.remove('hidden');
+    setTimeout(() => session === s && leave(), 5000);
+  }
 
   const lp = g.local_player();
   const speed = Math.hypot(lp[3], lp[5]);
+  if (now - pingAt > 2000) { pingAt = now; g.send_ping(now); }
   const ev = g.take_events();
   for (let i = 0; i < ev.length; i += 8) {
     if (ev[i] === EV.KILL) {
@@ -239,18 +356,31 @@ function loop(now) {
   renderer.events(ev, h.me, me);
   hud.events(ev, h.me, (x, y, z) => renderer.project(x, y, z));
   playSounds(ev, h.me, lp, s);
+  const hazards = g.hazards();
   renderer.render({
     me: { id: h.me, facing: camYaw + Math.PI, ...me },
     camYaw, camPitch, speed, names,
-    players: g.players(now), enemies: g.enemies(now), projs: g.projectiles(now), hazards: g.hazards(), pickups: g.pickups(), fx: g.weapon_fx(now),
+    players: g.players(now), enemies: g.enemies(now), projs: g.projectiles(now), hazards, pickups: g.pickups(), fx: g.weapon_fx(now),
     hud: h, physics, height: (x, z) => g.height(x, z),
   }, dt);
+  threats.update(hazards, lp, renderer.camera, h.started && !h.over);
   // Downed teammates get a floating "help" tag with revive progress.
   const tags = h.players.filter((p) => p.downed && p.id !== h.me).map((p) => {
     const r = renderer.players.get(p.id)?.root.position;
     return r && { at: renderer.project(r.x, r.y + 2.2, r.z), name: p.name, pct: p.revive, near: Math.hypot(r.x - lp[0], r.z - lp[2]) < 2.5 };
   }).filter((t) => t?.at);
-  hud.update(h, dt, { online: s.online, code: s.code, tab, tags, me: lp, camYaw, sprint: sprinting() });
+  hud.update(h, dt, { online: s.online, code: s.code, tab, tags, me: lp, camYaw, sprint: sprinting(), punished: s.punished });
+  // Tutorial: tick off what the player has actually done (works for keyboard and touch alike).
+  if (tutorial.on) {
+    if (Math.hypot(lp[3], lp[5]) > 0.5) tutorial.mark('move');
+    if (sprinting()) tutorial.mark('sprint');
+    if (!lp[7] && !lp[9] && lp[4] > 2) tutorial.mark('jump');
+    if (lp[6] > 0) tutorial.mark('slide');
+    if (lp[13] > 0) tutorial.mark('dodge');
+    if (Math.abs(camYaw - (s.tutYaw ??= camYaw)) > 0.6) tutorial.mark('cam');
+    if (mapView.open) tutorial.mark('map');
+    tutorial.update(dt);
+  }
   mapView.draw(h, lp);
   hud.tickNums(dt);
 }
@@ -274,19 +404,27 @@ function localState(lp, s) {
   s.dodges = dodges;
   s.air = air; s.vy = vy; s.launches = launches; s.swim = swimming > 0;
   const state = downed ? 'downed' : dodging ? 'roll' : swimming ? 'swim' : sliding ? 'slide' : air ? (vy > 0 ? 'jump' : 'fall') : speed > 6 ? 'run' : speed > 0.5 ? 'walk' : 'idle';
-  return { x, y, z, state, speed, impact, protected: prot > 0 };
+  const out = { x, y, z, state, speed, impact, protected: prot > 0 };
+  // The hero faces the camera, except mid-roll: then it faces where the keys sent it (overrides facing).
+  if (dodging && speed > 1) out.facing = Math.atan2(vx, vz);
+  return out;
 }
 
 function playSounds(ev, me, lp, s) {
   let hits = 0;
+  // Far-away impacts are quieter (full within 12 m, fades out by ~70 m).
+  const near = (i) => Math.min(1, Math.max(0, 1.2 - Math.hypot(ev[i + 1] - lp[0], ev[i + 3] - lp[2]) / 60));
   for (let i = 0; i < ev.length; i += 8) {
     const k = ev[i], v = ev[i + 7];
     if (k <= 1) hits++;
-    else if (k === 2) sfx(v >= 10 ? 'boss' : 'kill');
+    else if (k === 2) sfx((v & 255) >= 10 ? 'boss' : 'kill', near(i));
     else if (k === 6 && v >> 12 === me) sfx('level');
     else if (k === 7) sfx('warn');
     else if (k === 12 && v === me) sfx('hurt');
-    else if (k === 5 || k === 14) sfx('boom');
+    else if (k === 5 || k === 14) sfx('boom', near(i));
+    else if (k === EV.LASER) sfx('laser');
+    else if (k === EV.MINIBOSS) sfx('warn');
+    else if (k === EV.METEOR) sfx('meteor', near(i));
     else if (k === 3) sfx('zap');
     else if (k === 10 || k === 11) sfx('chest');
     else if (k === 18) sfx(v === 2 ? 'heal' : 'coin');
@@ -300,5 +438,28 @@ function playSounds(ev, me, lp, s) {
 }
 
 showScreen('menu');
-// Console debugging handle.
-window.slamhop = { renderer, physics, hud, session: () => session };
+// Console debugging handle: dev and localhost only (on a deployed build its presence counts as tampering).
+if (!ANTICHEAT) window.slamhop = { renderer, physics, hud, session: () => session, punish: () => punishRun() };
+
+// Anti-cheat (DESIGN-v5 §3): DevTools open in a run = 10 s warning; tampering = the Guardian at once.
+// Online the cheater leaves the room and meets the Guardian in a local run; teammates play on.
+function punishRun() {
+  const s = session;
+  if (s && !s.online && s.h?.started && !s.h.over) {
+    s.game.punish();
+    s.punished = true;
+    document.body.classList.add('punished');
+    return;
+  }
+  if (s) leave();
+  play({ online: false, code: 'OFFLINE', autostart: true, punish: true });
+}
+watchCheats({
+  proto: Game.prototype,
+  active: () => !!session?.h?.started && !session.h.over && !session.punished,
+  ui: {
+    warn: (n) => { $('devwarn').classList.remove('hidden'); $('devwarn-n').textContent = n; },
+    clear: () => $('devwarn').classList.add('hidden'),
+  },
+  onCheat: punishRun,
+});

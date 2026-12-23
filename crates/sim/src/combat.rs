@@ -25,7 +25,17 @@ impl World {
         if e.kind == SHIELD && (from - e.pos).flat().norm().dot(e.dir) > 0.3 {
             d *= 0.3;
         }
+        if e.shield > 0.0 {
+            let soak = d.min(e.shield);
+            e.shield -= soak;
+            d -= soak;
+        }
         e.hp -= d;
+        // Bone Golem gets back up once at 30%.
+        if e.hp <= 0.0 && e.kind == BONE && e.mods & MOD_REVIVED == 0 {
+            e.mods |= MOD_REVIVED;
+            e.hp = e.max_hp * 0.3;
+        }
         if !is_boss(e.kind) {
             e.vel += knock;
         }
@@ -44,15 +54,38 @@ impl World {
             (e.kind, e.elite, e.affix, e.pos, e.dmg)
         };
         self.kills += 1;
-        self.players[pid].kills += 1;
+        let p = &mut self.players[pid];
+        p.kills += 1;
+        p.combo += 1;
+        p.combo_left = COMBO_WINDOW;
+        if let Some(t) = COMBO_TIERS.iter().find(|t| t.0 == p.combo) {
+            let (at, n, m) = (p.pos, p.combo as f32, t.1);
+            self.ev(ev::COMBO, at, v3(n, m, 0.0), pid as u16);
+        }
         if self.rng.f() < self.players[pid].stats.vamp {
             let p = &mut self.players[pid];
             p.hp = (p.hp + VAMP_HEAL).min(p.stats.max_hp);
         }
         self.ev(ev::KILL, pos, V3::ZERO, kind as u16 | (elite as u16) << 8);
-        if is_boss(kind) {
-            self.boss_defeated(pos, kind);
+        if is_boss(kind) && !elite {
+            // Twins: the arena is won when the last one falls.
+            let id = self.enemies[i].id;
+            if !self.enemies.iter().any(|o| o.id != id && o.is_arena_boss() && o.hp > 0.0) {
+                self.boss_defeated(pos, kind);
+            }
             return;
+        }
+        if is_boss(kind) {
+            // Mini-boss: Emas chest where it fell.
+            let at = self.map.ground(pos.x, pos.z);
+            self.chests.push(Chest { pos: at, free: true, tier: 2 });
+            self.score += 800.0 * self.difficulty().score as f64;
+            return;
+        }
+        if kind == SENTINEL {
+            // Mini-boss reward: a free Epic+ chest where it fell.
+            let at = self.map.ground(pos.x, pos.z);
+            self.chests.push(Chest { pos: at, free: true, tier: 2 });
         }
         if affix & A_VOLATILE != 0 {
             self.explode(pos, dmg, 3.2);
@@ -60,7 +93,7 @@ impl World {
         let def = enemy(kind);
         let m = self.mult();
         let elite_m = if elite { 4.0 } else { 1.0 };
-        self.score += def.score * elite_m as f64 * (1.0 + self.stage as f64 * 0.5);
+        self.score += def.score * elite_m as f64 * (1.0 + self.stage as f64 * 0.5) * self.difficulty().score as f64;
         self.drop_pickup(K_XP, pos, def.xp * elite_m * (1.0 + 0.35 * (m - 1.0)));
         let r = self.rng.f();
         if elite || r < 0.22 {
@@ -148,6 +181,57 @@ impl World {
         });
     }
 
+    /// Anti-cheat: every enemy vanishes, the clocks stop and the Guardian crab drops on the first living player.
+    pub fn punish(&mut self) {
+        if self.punished {
+            return;
+        }
+        self.punished = true;
+        self.enemies.clear();
+        self.hazards.clear();
+        self.swarm_pending = None;
+        self.swarm_wave.clear();
+        self.boss_warn = 0.0;
+        self.altar = 0.0;
+        // Open card offers would pause a solo world: no more picks.
+        for p in &mut self.players {
+            p.cards.clear();
+            p.queue.clear();
+        }
+        let Some(p) = self.players.iter().find(|p| p.alive()).map(|p| p.pos) else {
+            return;
+        };
+        let Some(id) = (0..64).find_map(|k| {
+            let a = k as f32 * 0.9;
+            self.spawn_enemy(CRAB, p + v3(a.cos(), 0.0, a.sin()) * (16.0 + k as f32 * 0.3), false)
+        }) else {
+            return;
+        };
+        let e = self.enemies.iter_mut().find(|e| e.id == id).expect("just spawned");
+        e.mods = MOD_PUNISH;
+        e.shield = f32::INFINITY;
+        e.dmg = 1.0e6;
+        e.lift = PUNISH_DROP;
+        e.state = 3;
+        let at = e.pos;
+        self.mark(at, v3(1.0, 0.0, 0.0), 0, PUNISH_LAND_REACH, PUNISH_DROP / PUNISH_FALL);
+        self.ev(ev::PUNISH, at, V3::ZERO, CRAB as u16);
+    }
+
+    /// Red telegraph for a boss attack: `lines` 0 = ring, 1 = lane, else fan/star (see H_MARK).
+    pub(crate) fn mark(&mut self, at: V3, dir: V3, lines: u8, reach: f32, life: f32) {
+        self.hazards.push(Hazard {
+            kind: H_MARK,
+            pos: at,
+            vel: v3(dir.z.atan2(dir.x), lines as f32, 0.0),
+            dmg: 0.0,
+            r: reach,
+            life,
+            hit: 0,
+            t: 0.0,
+        });
+    }
+
     pub(crate) fn update_weapons(&mut self, dt: f32) {
         for pid in 0..self.players.len() {
             if !self.players[pid].alive() {
@@ -167,10 +251,13 @@ impl World {
                 };
                 let dmg = WEAPON_BASE[w.kind as usize].0 * w.power * st.dmg;
                 let origin = pos + v3(0.0, 1.0, 0.0);
+                // Evolution (0..3): each weapon grows one signature trait, see DESIGN-v4 §C.
+                let ef = w.evo as f32;
+                let ev = w.evo as usize;
                 match w.kind {
                     W_BOLT => {
-                        let n = 1 + st.proj as usize + (w.level >= 4) as usize + (w.level >= 7) as usize;
-                        let t = self.nearest(pos, 25.0, n, &[]);
+                        let n = if ev > 0 { 1 + st.proj as usize } else { 1 + st.proj as usize + (w.level >= 4) as usize + (w.level >= 7) as usize };
+                        let t = self.nearest(pos, 25.0 + 10.0 * ef, n, &[]);
                         if t.is_empty() {
                             self.players[pid].weapons[wi].timer = 0.1;
                             continue;
@@ -181,12 +268,13 @@ impl World {
                             if k >= t.len() {
                                 dir = (dir + v3(0.0, 0.0, 0.15 * k as f32)).norm();
                             }
-                            self.proj(P_BOLT, pid, origin, dir * 30.0, dmg, (w.level / 3) as i32, 1.2);
+                            let (pierce, mul) = if ev > 0 { (1000, 1.5 + 1.0 * ef) } else { ((w.level / 3) as i32, 1.0) };
+                            self.proj(P_BOLT, pid, origin, dir * (30.0 + 15.0 * ef), dmg * mul, pierce, 1.2);
                         }
                     }
                     W_ORBIT => {
-                        let n = 2 + (w.level / 2) as usize + st.proj as usize;
-                        let r = 2.6 * st.area;
+                        let n = 2 + (w.level / 2) as usize + st.proj as usize + 2 * ev;
+                        let r = 2.6 * st.area * (1.0 + 0.25 * ef);
                         let br = 0.9 * st.area.sqrt();
                         for k in 0..n {
                             let a = self.time * 3.0 + k as f32 * TAU / n as f32;
@@ -195,11 +283,11 @@ impl World {
                         }
                     }
                     W_AURA => {
-                        let r = 3.2 * st.area * (1.0 + 0.05 * w.level as f32);
-                        self.hit_area(pid, pos, r, dmg, 0.5);
+                        let r = 3.2 * st.area * (1.0 + 0.05 * w.level as f32) * (1.0 + 0.3 * ef);
+                        self.hit_area(pid, pos, r, dmg * (1.0 + 0.2 * ef), 0.5);
                     }
                     W_AXE => {
-                        let n = 1 + st.proj as usize + (w.level >= 5) as usize;
+                        let n = 1 + st.proj as usize + (w.level >= 5) as usize + ev;
                         let t = self.nearest(pos, 20.0, 1, &[]);
                         let base = match t.first() {
                             Some(&i) => (self.enemies[i].pos - pos).flat().norm(),
@@ -209,11 +297,11 @@ impl World {
                             let off = (k as f32 - (n - 1) as f32 / 2.0) * 0.35;
                             let (s, c) = off.sin_cos();
                             let dir = v3(base.x * c - base.z * s, 0.0, base.x * s + base.z * c);
-                            self.proj(P_AXE, pid, origin, dir * 16.0, dmg, 1000, 1.8);
+                            self.proj(P_AXE, pid, origin, dir * 16.0, dmg * (1.0 + 0.3 * ef), 1000, 1.8);
                         }
                     }
                     W_CHAIN => {
-                        let chains = 3 + (w.level / 2) as usize + st.proj as usize;
+                        let chains = 3 + (w.level / 2) as usize + st.proj as usize + 3 * ev;
                         let mut hit: Vec<u16> = Vec::new();
                         let mut from = origin;
                         let mut range = 16.0;
@@ -226,20 +314,20 @@ impl World {
                             self.ev(ev::CHAIN, from, to, 0);
                             self.hurt_enemy(i, dmg, pid, V3::ZERO);
                             from = to;
-                            range = 8.0;
+                            range = 8.0 + 2.0 * ef;
                         }
                         if hit.is_empty() {
                             self.players[pid].weapons[wi].timer = 0.1;
                         }
                     }
                     W_NOVA => {
-                        let r = 6.0 * st.area * (1.0 + 0.06 * w.level as f32);
+                        let r = 6.0 * st.area * (1.0 + 0.06 * w.level as f32) * (1.0 + 0.25 * ef);
                         let mut c = std::mem::take(&mut self.scratch);
                         self.grid.query(pos, r, &mut c);
                         for &i in &c {
                             if let Some(e) = self.enemies.get_mut(i as usize) {
                                 if e.pos.dist_flat(pos) <= r {
-                                    e.slow = 2.0;
+                                    e.slow = 2.0 + w.evo as f32;
                                 }
                             }
                         }
@@ -248,13 +336,14 @@ impl World {
                         self.ev(ev::NOVA, pos, V3::ZERO, (r * 10.0) as u16);
                     }
                     W_SAW => {
-                        if flags & F_SLIDING != 0 {
-                            let r = 1.9 * st.area * (1.0 + 0.06 * w.level as f32);
+                        let sliding = flags & F_SLIDING != 0;
+                        if sliding || ev > 0 {
+                            let r = 1.9 * st.area * (1.0 + 0.06 * w.level as f32) * (1.0 + 0.2 * ef) * if sliding { 1.0 } else { 0.6 };
                             self.hit_area(pid, pos, r, dmg * (1.0 + speed / 12.0), 5.0);
                         }
                     }
                     W_STOMP => {
-                        let n = 2 + (w.level / 2) as usize + st.proj as usize;
+                        let n = 2 + (w.level / 2) as usize + st.proj as usize + 2 * ev;
                         if self.strike(pid, pos, n, dmg) == 0 {
                             self.players[pid].weapons[wi].timer = 0.3;
                         }
@@ -266,8 +355,8 @@ impl World {
                                 pos,
                                 vel: V3::ZERO,
                                 dmg,
-                                r: 1.1 * st.area,
-                                life: 2.0 + 0.2 * w.level as f32,
+                                r: 1.1 * st.area * (1.0 + 0.3 * ef),
+                                life: 2.0 + 0.2 * w.level as f32 + ef,
                                 hit: pid as u8,
                                 t: 0.0,
                             });
@@ -276,7 +365,7 @@ impl World {
                         }
                     }
                     W_SHARDS => {
-                        let n = 5 + st.proj as usize * 2 + (w.level / 2) as usize;
+                        let n = 5 + st.proj as usize * 2 + (w.level / 2) as usize + 2 * ev;
                         let base = match self.nearest(pos, 12.0, 1, &[]).first() {
                             Some(&i) => (self.enemies[i].pos - pos).flat().norm(),
                             None => v3(-yaw.sin(), 0.0, -yaw.cos()),
@@ -286,11 +375,11 @@ impl World {
                             let off = (k as f32 / (n - 1) as f32 - 0.5) * spread + self.rng.range(-0.05, 0.05);
                             let (s, c) = off.sin_cos();
                             let dir = v3(base.x * c - base.z * s, 0.0, base.x * s + base.z * c);
-                            self.proj(P_SHARD, pid, origin, dir * 24.0, dmg, (w.level >= 4) as i32, 0.38);
+                            self.proj(P_SHARD, pid, origin, dir * 24.0, dmg, (w.level >= 4) as i32 + ev as i32, 0.38 + 0.08 * ef);
                         }
                     }
                     W_DARTS => {
-                        let n = 2 + st.proj as usize + (w.level / 3) as usize;
+                        let n = 2 + st.proj as usize + (w.level / 3) as usize + 2 * ev;
                         if self.nearest(pos, 22.0, 1, &[]).is_empty() {
                             self.players[pid].weapons[wi].timer = 0.1;
                             continue;
@@ -302,7 +391,9 @@ impl World {
                         }
                     }
                     W_METEOR => {
-                        let n = 1 + st.proj as usize + (w.level / 3) as usize;
+                        // Evolved: a single meteor, area ×2.5 / ×3.5 / ×5 and damage to match.
+                        let n = if ev > 0 { 1 } else { 1 + st.proj as usize + (w.level / 3) as usize };
+                        let (area, mul) = [(1.0, 1.0), (2.5, 2.5), (3.5, 3.5), (5.0, 5.0)][ev.min(3)];
                         let t = self.nearest(pos, 20.0, 12, &[]);
                         if t.is_empty() {
                             self.players[pid].weapons[wi].timer = 0.2;
@@ -315,8 +406,8 @@ impl World {
                                 kind: H_METEOR,
                                 pos: at + v3(0.0, METEOR_FALL * METEOR_DELAY, 0.0),
                                 vel: at,
-                                dmg,
-                                r: 2.8 * st.area,
+                                dmg: dmg * mul,
+                                r: 2.8 * st.area * area,
                                 life: METEOR_DELAY,
                                 hit: pid as u8,
                                 t: 0.0,
@@ -324,7 +415,7 @@ impl World {
                         }
                     }
                     W_SPORE => {
-                        let n = 1 + (st.proj as usize + w.level as usize) / 3;
+                        let n = 1 + (st.proj as usize + w.level as usize) / 3 + ev;
                         let t = self.nearest(pos, 14.0, 6, &[]);
                         if t.is_empty() {
                             self.players[pid].weapons[wi].timer = 0.2;
@@ -337,7 +428,7 @@ impl World {
                                 pos: self.map.ground(at.x, at.z),
                                 vel: V3::ZERO,
                                 dmg,
-                                r: 2.3 * st.area,
+                                r: 2.3 * st.area * (1.0 + 0.3 * ef),
                                 life: 3.0 + 0.25 * w.level as f32,
                                 hit: pid as u8,
                                 t: 0.0,
@@ -439,11 +530,12 @@ impl World {
         let m = self.mult();
         let stage = self.stage as f32;
         let mut affix = 0u8;
-        if elite {
+        if elite && !is_boss(kind) {
             for _ in 0..1 + (self.rng.f() < 0.35) as usize {
                 affix |= 1 << self.rng.below(AFFIX_COUNT as usize);
             }
         }
+        let d = self.difficulty();
         let (hp, dmg) = if is_boss(kind) {
             let tier = (self.bosses_killed + 1) as f32;
             (
@@ -454,6 +546,11 @@ impl World {
             let e = if elite { (ELITE_HP, ELITE_DMG) } else { (1.0, 1.0) };
             (def.hp * m.powf(1.15) * e.0, def.dmg * (1.0 + 0.6 * (m - 1.0)) * e.1)
         };
+        // Bosses and mini-bosses keep their v4 strength: undo the v5 preset cut for them.
+        let k = if is_boss(kind) || kind == SENTINEL { 1.0 / DIFF_V5 } else { 1.0 };
+        let (hp, dmg) = (hp * d.hp * k, dmg * d.dmg * k);
+        // An elite boss kind is a mini-boss: quarter HP, softer hits.
+        let (hp, dmg) = if is_boss(kind) && elite { (hp * 0.25, dmg * 0.6) } else { (hp, dmg) };
         let armor = ((ARMOR_PER_STAGE * stage).min(ARMOR_MAX) + if affix & A_ARMORED != 0 { 0.3 } else { 0.0 }).min(0.7);
         let speed = (1.0 + SPEED_PER_STAGE * stage).min(SPEED_MAX) * if affix & A_FAST != 0 { 1.35 } else { 1.0 };
         let id = self.new_id();
@@ -478,6 +575,9 @@ impl World {
             timer2: 6.0,
             dir: v3(0.0, 0.0, 1.0),
             lift: 0.0,
+            mods: 0,
+            shield: 0.0,
+            timer3: 4.0,
         });
         Some(id)
     }
@@ -493,9 +593,12 @@ impl World {
         let mut spawns: Vec<(u8, V3)> = Vec::new();
         let mut hurts: Vec<(usize, f32, usize)> = Vec::new();
         let mut explosions: Vec<(V3, f32)> = Vec::new();
+        // Telegraphs: (at, dir, lines, reach, life), pushed after the loop.
+        let mut marks: Vec<(V3, V3, u8, f32, f32)> = Vec::new();
         let knock_decay = (-8.0 * dt).exp();
         let minions = self.enemies.iter().filter(|e| !is_boss(e.kind)).count();
         let enrage = self.enrage();
+        let mortar = self.difficulty().mortar;
         for i in 0..self.enemies.len() {
             let e = &mut self.enemies[i];
             if e.hp <= 0.0 {
@@ -515,8 +618,20 @@ impl World {
             e.slow -= dt;
             e.atk -= dt;
             e.timer -= dt;
-            let rage = if is_boss(e.kind) && e.hp < e.max_hp * 0.5 { 0.6 } else { 1.0 };
-            let mut speed = def.speed * e.speed * slow;
+            let fury: f32 = if e.mods & MOD_FURY != 0 { 0.7 } else { 1.0 };
+            let rage = if is_boss(e.kind) && e.hp < e.max_hp * 0.5 { 0.6 } else { 1.0 } * fury;
+            let mut speed = def.speed * e.speed * slow / fury.sqrt();
+            // Badai: mortars rain on every player.
+            if e.mods & MOD_STORM != 0 {
+                e.timer3 -= dt;
+                if e.timer3 <= 0.0 {
+                    e.timer3 = 5.0;
+                    for &(_, p) in &targets {
+                        let at = self.map.ground(p.x, p.z);
+                        self.hazards.push(Hazard { kind: H_MORTAR, pos: at + v3(0.0, METEOR_FALL * MORTAR_DELAY, 0.0), vel: at, dmg: e.dmg, r: MORTAR_RADIUS, life: MORTAR_DELAY, hit: 0, t: 0.0 });
+                    }
+                }
+            }
             let boss_enrage = if is_boss(e.kind) { enrage } else { 0.0 };
             speed *= 1.0 + 1.2 * boss_enrage;
             // Far away: follow the flow field around trees, rocks and cliffs. Close: straight at them.
@@ -543,7 +658,21 @@ impl World {
                     } else if dist < 11.0 {
                         mv = V3::ZERO;
                     }
-                    if e.timer <= 0.0 && dist < 18.0 {
+                    if e.timer <= 0.0 && dist < 22.0 && self.rng.f() < mortar {
+                        // Lobbed mortar onto where the target stands, marked on the ground until it lands.
+                        e.timer = 3.2;
+                        let at = self.map.ground(tp.x, tp.z);
+                        self.hazards.push(Hazard {
+                            kind: H_MORTAR,
+                            pos: at + v3(0.0, METEOR_FALL * MORTAR_DELAY, 0.0),
+                            vel: at,
+                            dmg: e.dmg * 1.5,
+                            r: MORTAR_RADIUS,
+                            life: MORTAR_DELAY,
+                            hit: 0,
+                            t: 0.0,
+                        });
+                    } else if e.timer <= 0.0 && dist < 18.0 {
                         e.timer = 3.2;
                         let from = e.pos + v3(0.0, 1.0, 0.0);
                         let aim = (tp + v3(0.0, 0.9, 0.0) - from).norm();
@@ -557,6 +686,39 @@ impl World {
                             hit: 0,
                             t: 0.0,
                         });
+                    }
+                }
+                SENTINEL => {
+                    // Keep mid range; stand still while charging so the cross is readable.
+                    if e.state == 1 {
+                        mv = V3::ZERO;
+                    } else if dist < 12.0 {
+                        mv = dir * -1.0;
+                    } else if dist < 18.0 {
+                        mv = V3::ZERO;
+                    }
+                    if e.timer <= 0.0 {
+                        e.timer = LASER_EVERY;
+                        e.state = 1;
+                        e.timer2 = LASER_WARN + LASER_FIRE;
+                        // Alternate + and x so the safe spots move.
+                        e.dir.x = if e.dir.x == 0.0 { std::f32::consts::FRAC_PI_4 } else { 0.0 };
+                        self.hazards.push(Hazard {
+                            kind: H_LASER,
+                            pos: e.pos,
+                            vel: v3(e.dir.x, 0.0, 0.0),
+                            dmg: e.dmg,
+                            r: LASER_WIDTH,
+                            life: LASER_WARN + LASER_FIRE,
+                            hit: 0,
+                            t: 0.0,
+                        });
+                    }
+                    if e.state == 1 {
+                        e.timer2 -= dt;
+                        if e.timer2 <= 0.0 {
+                            e.state = 0;
+                        }
                     }
                 }
                 BOMBER => {
@@ -589,6 +751,7 @@ impl World {
                     if e.state == 0 && e.timer <= 0.0 {
                         e.state = 1;
                         e.timer = 0.8 * rage;
+                        marks.push((e.pos, dir, 0, RING_REACH, e.timer));
                     } else if e.state == 1 {
                         mv = V3::ZERO;
                         if e.timer <= 0.0 {
@@ -616,12 +779,24 @@ impl World {
                     } else if dist < 14.0 {
                         mv = v3(-dir.z, 0.0, dir.x);
                     }
-                    if e.timer <= 0.0 && dist < 25.0 {
+                    if e.state == 0 && e.timer <= 0.0 && dist < 25.0 {
+                        let fan = if rage < 1.0 { 3 } else { 2 };
+                        e.state = 1;
+                        e.timer = BOSS_TELL;
+                        e.dir = dir;
+                        marks.push((e.pos, dir, 2 * fan as u8 + 1, 30.0, BOSS_TELL));
+                    }
+                    if e.state == 1 {
+                        mv = V3::ZERO;
+                    }
+                    if e.state == 1 && e.timer <= 0.0 {
+                        e.state = 0;
                         e.timer = 3.0 * rage;
                         let from = e.pos + v3(0.0, 2.5, 0.0);
                         let fan = if rage < 1.0 { 3 } else { 2 };
+                        let dir = e.dir;
                         for k in -fan..=fan {
-                            let a = k as f32 * 0.22;
+                            let a = k as f32 * BOSS_FAN_SPREAD;
                             let (s, c) = a.sin_cos();
                             let d = v3(dir.x * c - dir.z * s, -0.05, dir.x * s + dir.z * c);
                             self.hazards.push(Hazard {
@@ -647,13 +822,14 @@ impl World {
                 }
                 WARDEN => match e.state {
                     0 if e.timer <= 0.0 => {
+                        // The lane is locked at the start of the wind-up, so the red marker is where it charges.
                         e.state = 1;
                         e.timer = 0.9 * rage;
                         e.dir = dir;
+                        marks.push((e.pos, dir, 1, if rage < 1.0 { 24.0 } else { 20.0 } * 1.1, e.timer));
                     }
                     1 => {
                         mv = V3::ZERO;
-                        e.dir = dir;
                         if e.timer <= 0.0 {
                             e.state = 2;
                             e.timer = 1.1;
@@ -669,6 +845,220 @@ impl World {
                     }
                     _ => {}
                 },
+                CRAB => {
+                    // Guardian: faster tells, shorter rests, more of everything. One cycle: lane, bubbles, waves, spray.
+                    let g = e.mods & MOD_PUNISH != 0;
+                    let tell = if g { 0.55 } else { 0.9 } * rage;
+                    let rest = if g { 0.8 } else { 2.4 } * rage;
+                    match e.state {
+                        3 => {
+                            // Falling from the sky; lands with a huge shockwave.
+                            mv = V3::ZERO;
+                            e.lift -= PUNISH_FALL * dt;
+                            if e.lift <= 0.0 {
+                                e.lift = 0.0;
+                                e.state = 0;
+                                e.timer = 1.2;
+                                for k in 0..3 {
+                                    self.hazards.push(Hazard { kind: H_RING, pos: e.pos, vel: V3::ZERO, dmg: e.dmg, r: 1.0 - 6.0 * k as f32, life: 2.6 + 0.5 * k as f32, hit: 0, t: 0.0 });
+                                }
+                            }
+                        }
+                        0 if e.timer <= 0.0 => {
+                            let pat = e.affix % 4;
+                            e.affix = e.affix.wrapping_add(1);
+                            e.timer2 = pat as f32;
+                            e.dir = dir;
+                            match pat {
+                                0 => {
+                                    e.state = 1;
+                                    e.timer = tell;
+                                    marks.push((e.pos, dir, 1, 26.0, tell));
+                                }
+                                1 => {
+                                    // Bubble rain: mortars on and around every player (their own red markers).
+                                    let ring = if g { 8 } else { 4 };
+                                    for &(_, p) in &targets {
+                                        for k in 0..=ring {
+                                            let a = k as f32 * TAU / ring as f32;
+                                            let d = if k == 0 { 0.0 } else if g { 3.5 } else { 4.5 };
+                                            let at = self.map.ground(p.x + a.cos() * d, p.z + a.sin() * d);
+                                            let life = MORTAR_DELAY + 0.05 * k as f32;
+                                            self.hazards.push(Hazard { kind: H_MORTAR, pos: at + v3(0.0, METEOR_FALL * life, 0.0), vel: at, dmg: e.dmg * 0.8, r: MORTAR_RADIUS, life, hit: 0, t: 0.0 });
+                                        }
+                                    }
+                                    e.timer = rest + MORTAR_DELAY;
+                                }
+                                2 => {
+                                    e.state = 1;
+                                    e.timer = tell;
+                                    marks.push((e.pos, dir, 0, CRAB_WAVE_REACH, tell));
+                                }
+                                _ => {
+                                    e.state = 1;
+                                    e.timer = tell;
+                                    marks.push((e.pos, dir, if g { 9 } else { 7 }, 30.0, tell));
+                                }
+                            }
+                        }
+                        1 => {
+                            mv = V3::ZERO;
+                            if e.timer <= 0.0 {
+                                match e.timer2 as u8 {
+                                    0 => {
+                                        e.state = 2;
+                                        e.timer = 1.0;
+                                    }
+                                    2 => {
+                                        e.state = 0;
+                                        e.timer = rest;
+                                        for k in 0..if g { 3 } else { 2 } {
+                                            self.hazards.push(Hazard { kind: H_RING, pos: e.pos, vel: V3::ZERO, dmg: e.dmg * 0.8, r: 1.0 - 5.0 * k as f32, life: 1.8 + 0.4 * k as f32, hit: 0, t: 0.0 });
+                                        }
+                                    }
+                                    _ => {
+                                        e.state = 0;
+                                        e.timer = rest;
+                                        let fan: i32 = if g { 4 } else { 3 };
+                                        let d0 = e.dir;
+                                        for k in -fan..=fan {
+                                            let (s, c) = (k as f32 * BOSS_FAN_SPREAD).sin_cos();
+                                            let d = v3(d0.x * c - d0.z * s, -0.03, d0.x * s + d0.z * c);
+                                            let v = d * if g { 22.0 } else { 16.0 };
+                                            self.hazards.push(Hazard { kind: H_SPIT, pos: e.pos + v3(0.0, 1.5, 0.0) + d * 1.5, vel: v, dmg: e.dmg * 0.6, r: 0.7, life: 2.5, hit: 0, t: 0.0 });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        2 => {
+                            mv = e.dir;
+                            speed = 26.0;
+                            if e.timer <= 0.0 {
+                                e.state = 0;
+                                e.timer = rest;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                MAGMA => {
+                    // Golem shockwave, plus mortars on everyone; at half HP the rings double (rage).
+                    if e.state == 0 && e.timer <= 0.0 {
+                        e.state = 1;
+                        e.timer = 0.8 * rage;
+                        marks.push((e.pos, dir, 0, RING_REACH, e.timer));
+                    } else if e.state == 1 {
+                        mv = V3::ZERO;
+                        if e.timer <= 0.0 {
+                            e.state = 0;
+                            e.timer = 5.0 * rage;
+                            for k in 0..if rage < 1.0 { 2 } else { 1 } {
+                                self.hazards.push(Hazard { kind: H_RING, pos: e.pos, vel: V3::ZERO, dmg: e.dmg, r: 1.0 - 6.0 * k as f32, life: 1.4 + 0.5 * k as f32, hit: 0, t: 0.0 });
+                            }
+                        }
+                    }
+                    e.timer2 -= dt;
+                    if e.timer2 <= 0.0 {
+                        e.timer2 = 6.0 * rage;
+                        for &(_, p) in &targets {
+                            for k in 0..3 {
+                                let a = k as f32 * 2.094;
+                                let at = self.map.ground(p.x + a.cos() * 2.5 * k.min(1) as f32, p.z + a.sin() * 2.5 * k.min(1) as f32);
+                                self.hazards.push(Hazard { kind: H_MORTAR, pos: at + v3(0.0, METEOR_FALL * MORTAR_DELAY, 0.0), vel: at, dmg: e.dmg * 0.8, r: MORTAR_RADIUS, life: MORTAR_DELAY + 0.2 * k as f32, hit: 0, t: 0.0 });
+                            }
+                        }
+                    }
+                }
+                CRYSTAL => {
+                    // Keeps mid range and shatters a ring of shards outward.
+                    if dist < 9.0 {
+                        mv = dir * -1.0;
+                    } else if dist < 15.0 {
+                        mv = v3(-dir.z, 0.0, dir.x);
+                    }
+                    if e.state == 0 && e.timer <= 0.0 {
+                        let n = if rage < 1.0 { 16 } else { 12 };
+                        e.state = 1;
+                        e.timer = BOSS_TELL;
+                        e.dir = dir;
+                        e.timer2 = n as f32;
+                        marks.push((e.pos, dir, n as u8, 24.0, BOSS_TELL));
+                    }
+                    if e.state == 1 {
+                        mv = V3::ZERO;
+                    }
+                    if e.state == 1 && e.timer <= 0.0 {
+                        e.state = 0;
+                        e.timer = 3.5 * rage;
+                        let n = e.timer2 as usize;
+                        let from = e.pos + v3(0.0, 1.6, 0.0);
+                        let spin = e.dir.z.atan2(e.dir.x);
+                        for k in 0..n {
+                            let a = spin + k as f32 * TAU / n as f32;
+                            self.hazards.push(Hazard { kind: H_SPIT, pos: from, vel: v3(a.cos(), -0.04, a.sin()) * 12.0, dmg: e.dmg * 0.6, r: 0.6, life: 3.0, hit: 0, t: 0.0 });
+                        }
+                    }
+                }
+                COLOSSUS => match e.state {
+                    0 if e.timer <= 0.0 => {
+                        e.state = 1;
+                        e.timer = 1.0 * rage;
+                        e.dir = dir;
+                        marks.push((e.pos, dir, 1, 20.0, e.timer));
+                    }
+                    1 => {
+                        mv = V3::ZERO;
+                        if e.timer <= 0.0 {
+                            e.state = 2;
+                            e.timer = 1.0;
+                        }
+                    }
+                    2 => {
+                        mv = e.dir;
+                        speed = 20.0;
+                        if e.timer <= 0.0 {
+                            e.state = 0;
+                            e.timer = 4.0 * rage;
+                            for k in 0..2 {
+                                self.hazards.push(Hazard { kind: H_RING, pos: e.pos, vel: V3::ZERO, dmg: e.dmg * 0.8, r: 1.0 - 5.0 * k as f32, life: 1.4 + 0.4 * k as f32, hit: 0, t: 0.0 });
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                BONE => {
+                    // Bone spears in a fan, and a skeleton squad every few seconds.
+                    if e.state == 0 && e.timer <= 0.0 && dist < 26.0 {
+                        e.state = 1;
+                        e.timer = BOSS_TELL;
+                        e.dir = dir;
+                        marks.push((e.pos, dir, 5, 30.0, BOSS_TELL));
+                    }
+                    if e.state == 1 {
+                        mv = V3::ZERO;
+                    }
+                    if e.state == 1 && e.timer <= 0.0 {
+                        e.state = 0;
+                        e.timer = 2.6 * rage;
+                        let from = e.pos + v3(0.0, 2.0, 0.0);
+                        let dir = e.dir;
+                        for k in -2..=2 {
+                            let a = k as f32 * BOSS_FAN_SPREAD;
+                            let (s, c) = a.sin_cos();
+                            let d = v3(dir.x * c - dir.z * s, -0.05, dir.x * s + dir.z * c);
+                            self.hazards.push(Hazard { kind: H_SPIT, pos: from, vel: d * 18.0, dmg: e.dmg * 0.55, r: 0.5, life: 2.5, hit: 0, t: 0.0 });
+                        }
+                    }
+                    e.timer2 -= dt;
+                    if e.timer2 <= 0.0 {
+                        e.timer2 = 7.0 * rage;
+                        for k in 0..6 {
+                            let a = k as f32 * 1.047;
+                            spawns.push((GRUNT, e.pos + v3(a.cos() * 4.0, 0.0, a.sin() * 4.0)));
+                        }
+                    }
+                }
                 TREANT => {
                     if e.state == 0 && e.timer <= 0.0 {
                         e.state = 1;
@@ -709,7 +1099,8 @@ impl World {
             }
             e.vel = e.vel * knock_decay;
             e.pos += (mv * speed + e.vel) * dt;
-            let reach = def.radius + PLAYER_RADIUS + 0.2;
+            let size = if e.mods & MOD_PUNISH != 0 { PUNISH_SCALE } else { 1.0 };
+            let reach = def.radius * size + PLAYER_RADIUS + 0.2;
             if e.atk <= 0.0 && dist < reach && (tp.y - e.pos.y - e.lift).abs() < 2.0 + def.radius {
                 e.atk = 0.8;
                 hurts.push((tid, e.dmg * (1.0 + boss_enrage), i));
@@ -767,6 +1158,9 @@ impl World {
         for (at, dmg) in explosions {
             self.explode(at, dmg, 3.2);
         }
+        for (at, dir, lines, reach, life) in marks {
+            self.mark(at, dir, lines, reach, life);
+        }
         let in_arena = self.phase == PHASE_ARENA;
         let mut alive_minions = minions;
         for (k, at) in spawns {
@@ -781,6 +1175,8 @@ impl World {
         let mut fires: Vec<(usize, V3, f32, f32)> = Vec::new();
         let mut slows: Vec<(V3, f32)> = Vec::new();
         let mut meteors: Vec<(usize, V3, f32, f32)> = Vec::new();
+        let mut mortars: Vec<(V3, f32)> = Vec::new();
+        let mut lasers: Vec<(V3, f32)> = Vec::new();
         for hi in 0..self.hazards.len() {
             let h = &mut self.hazards[hi];
             h.life -= dt;
@@ -835,6 +1231,38 @@ impl World {
                         slows.push((h.pos, h.r));
                     }
                 }
+                H_LASER => {
+                    if h.life <= LASER_FIRE {
+                        if h.t == 0.0 {
+                            h.t = 1.0;
+                            lasers.push((h.pos, h.vel.x));
+                        }
+                        let (s, c) = h.vel.x.sin_cos();
+                        let ground = self.map.height(h.pos.x, h.pos.z);
+                        for (pid, p) in self.players.iter().enumerate() {
+                            let d = p.pos - h.pos;
+                            // Distance to the two perpendicular lines through the origin.
+                            let off = (d.x * s - d.z * c).abs().min((d.x * c + d.z * s).abs());
+                            let low = p.pos.y - ground.max(h.pos.y) < LASER_HEIGHT;
+                            if p.alive() && h.hit & (1 << pid) == 0 && off < h.r + PLAYER_RADIUS && low {
+                                h.hit |= 1 << pid;
+                                hits.push(pid);
+                            }
+                        }
+                    }
+                }
+                H_MORTAR => {
+                    h.pos.y = h.vel.y + METEOR_FALL * h.life.max(0.0);
+                    if h.life <= 0.0 && h.t == 0.0 {
+                        h.t = 1.0;
+                        for (pid, p) in self.players.iter().enumerate() {
+                            if p.alive() && p.pos.dist_flat(h.vel) < h.r + PLAYER_RADIUS && (p.pos.y - h.vel.y).abs() < 2.5 {
+                                hits.push(pid);
+                            }
+                        }
+                        mortars.push((h.vel, h.r));
+                    }
+                }
                 H_METEOR => {
                     // vel holds the impact point; the rock falls toward it.
                     h.pos.y = h.vel.y + METEOR_FALL * h.life.max(0.0);
@@ -867,6 +1295,12 @@ impl World {
             }
             self.scratch = c;
         }
+        for (at, a) in lasers {
+            self.ev(ev::LASER, at, v3(a, 0.0, 0.0), 0);
+        }
+        for (at, r) in mortars {
+            self.ev(ev::EXPLODE, at, V3::ZERO, (r * 10.0) as u16);
+        }
         for (pid, at, r, dmg) in meteors {
             self.ev(ev::METEOR, at, V3::ZERO, (r * 10.0) as u16);
             if self.players.get(pid).is_some_and(|p| p.active) {
@@ -886,7 +1320,7 @@ impl World {
             1.0,
             0.6 * early(30.0),
             (0.25 + (t + s * 120.0) / 1200.0) * early(120.0),
-            0.18 * early(60.0),
+            if self.time >= self.difficulty().ranged_at { 0.18 + 0.06 * self.diff as f32 } else { 0.0 },
             0.35 * early(90.0),
             0.3 * early(75.0),
             0.25 * early(100.0),
@@ -914,9 +1348,10 @@ impl World {
         let n = self.active_count() as f32;
         let mins = self.stage_time / 60.0;
         let pf = 1.0 + SPAWN_PLAYER_FACTOR * (n - 1.0);
-        let rate = (SPAWN_RATE + SPAWN_RATE_PER_MIN * mins) * pf * (1.0 + self.overtime() * 2.0) * (1.0 + 0.15 * self.stage as f32);
-        let cap = ((ALIVE_BASE + ALIVE_PER_PLAYER * (n - 1.0) + ALIVE_PER_STAGE * self.stage as f32 + mins * 8.0) as usize).min(ALIVE_MAX);
-        let elite_chance = (0.02 + mins * 0.01 + self.stage as f32 * 0.04 + self.overtime() * 0.2).min(ELITE_MAX);
+        let d = self.difficulty();
+        let rate = (SPAWN_RATE + SPAWN_RATE_PER_MIN * mins) * pf * (1.0 + 0.15 * self.stage as f32) * d.spawn;
+        let cap = (((ALIVE_BASE + ALIVE_PER_PLAYER * (n - 1.0) + ALIVE_PER_STAGE * self.stage as f32 + mins * 8.0) * d.spawn) as usize).min(ALIVE_MAX);
+        let elite_chance = ((0.02 + mins * 0.01 + self.stage as f32 * 0.04) * (1.0 + d.elite)).min(ELITE_MAX);
         self.spawn_acc += rate * dt;
         while self.spawn_acc >= 1.0 {
             self.spawn_acc -= 1.0;
@@ -937,19 +1372,70 @@ impl World {
         }
 
         self.swarm_timer += dt;
-        if self.swarm_timer >= SWARM_EVERY + 30.0 {
+        if self.swarm_timer >= SWARM_EVERY + 30.0 && self.swarm_pending.is_none() {
+            // Gacha swarm: roll tier and kind now, clients spin a reel, the wave lands SWARM_REVEAL later.
             self.swarm_timer = 0.0;
             let around = alive[self.rng.below(alive.len())];
-            let count = 10 + (self.stage_time / 15.0) as usize + 5 * self.stage as usize;
-            let mut made = 0;
-            for k in 0..count {
-                let a = k as f32 / count as f32 * TAU;
-                if self.enemies.len() < ALIVE_MAX {
-                    made += self.spawn_enemy(RUNNER, around + v3(a.cos() * 18.0, 0.0, a.sin() * 18.0), false).is_some() as u16;
+            let mut r = self.rng.below(SWARM_TIERS.iter().sum::<u32>() as usize) as u32;
+            let tier = SWARM_TIERS.iter().position(|&w| r < w || { r -= w; false }).unwrap_or(0) as u8;
+            let kind = if self.rng.f() < 0.5 { RUNNER } else { self.pick_kind() };
+            self.swarm_pending = Some((SWARM_REVEAL, tier, kind, around));
+            self.ev(ev::SWARM_ROLL, around, v3(tier as f32, kind as f32, 0.0), 0);
+        }
+        if let Some((left, tier, kind, around)) = self.swarm_pending {
+            if left > dt {
+                self.swarm_pending = Some((left - dt, tier, kind, around));
+            } else {
+                self.swarm_pending = None;
+                self.land_swarm(tier, kind, around);
+            }
+        }
+        // Wave cleared: a free chest (tier/2) and gold for everyone.
+        if !self.swarm_wave.is_empty() {
+            let ids: Vec<u16> = self.enemies.iter().map(|e| e.id).collect();
+            self.swarm_wave.retain(|id| ids.contains(id));
+            if self.swarm_wave.is_empty() {
+                let tier = self.swarm_tier;
+                let gold = (10.0 * (1.0 + tier as f32) * (1.0 + 0.5 * self.stage as f32)) as u32;
+                for p in self.players.iter_mut().filter(|p| p.active) {
+                    p.gold += gold;
+                }
+                let at = alive[0];
+                if tier >= 2 {
+                    let spot = self.map.ground(at.x + 3.0, at.z);
+                    self.chests.push(Chest { pos: spot, free: true, tier: (tier / 2).min(3) });
+                }
+                self.ev(ev::SWARM_CLEAR, at, v3(tier as f32, 0.0, 0.0), gold as u16);
+            }
+        }
+    }
+
+    fn land_swarm(&mut self, tier: u8, kind: u8, around: V3) {
+        let t = tier as f32;
+        let count = ((10 + (self.stage_time / 15.0) as usize + 5 * self.stage as usize) as f32 * (1.0 + 0.35 * t)) as usize;
+        let elite = 0.06 * t;
+        let mut ids = Vec::new();
+        for k in 0..count {
+            let a = k as f32 / count as f32 * TAU;
+            if self.enemies.len() < ALIVE_MAX {
+                let e = self.rng.f() < elite;
+                if let Some(id) = self.spawn_enemy(kind, around + v3(a.cos() * 18.0, 0.0, a.sin() * 18.0), e) {
+                    ids.push(id);
                 }
             }
-            self.ev(ev::SWARM, around, V3::ZERO, made);
         }
+        for m in 0..tier.saturating_sub(5) {
+            let a = m as f32 * 3.1 + 0.5;
+            // SS: a Sentinel. SSR adds a mini version of a random arena boss.
+            let (mk, elite) = if m == 0 { (SENTINEL, false) } else { (BOSSES[self.rng.below(BOSSES.len())], true) };
+            if let Some(id) = self.spawn_enemy(mk, around + v3(a.cos() * 20.0, 0.0, a.sin() * 20.0), elite) {
+                ids.push(id);
+                self.ev(ev::MINIBOSS, around, V3::ZERO, mk as u16);
+            }
+        }
+        self.ev(ev::SWARM, around, v3(t, kind as f32, 0.0), ids.len() as u16);
+        self.swarm_tier = tier;
+        self.swarm_wave = ids;
     }
 
     fn arena_director(&mut self, dt: f32, alive: &[V3]) {
@@ -967,8 +1453,30 @@ impl World {
             // Arena centre is always valid; fall back next to a player.
             self.spawn_enemy(kind, alive[0] + v3(8.0, 0.0, 0.0), false);
         }
-        let pos = self.enemies.last().map(|e| e.pos).unwrap_or(V3::ZERO);
-        self.ev(ev::BOSS_SPAWN, pos, V3::ZERO, kind as u16);
+        // One variation per arena boss.
+        let m = [MOD_FURY, MOD_TWIN, MOD_SHIELD, MOD_STORM][self.rng.below(4)];
+        if let Some(b) = self.enemies.last_mut() {
+            b.mods = m;
+            if m == MOD_SHIELD {
+                b.shield = b.max_hp * 0.3;
+            }
+            if m == MOD_TWIN {
+                b.max_hp *= 0.6;
+                b.hp = b.max_hp;
+            }
+        }
+        if m == MOD_TWIN {
+            let at = self.enemies.last().map_or(V3::ZERO, |e| e.pos) + v3(10.0, 0.0, 0.0);
+            if self.spawn_enemy(kind, at, false).is_some() {
+                if let Some(b) = self.enemies.last_mut() {
+                    b.mods = m;
+                    b.max_hp *= 0.6;
+                    b.hp = b.max_hp;
+                }
+            }
+        }
+        let pos = self.enemies.iter().find(|e| e.is_arena_boss()).map_or(V3::ZERO, |e| e.pos);
+        self.ev(ev::BOSS_SPAWN, pos, v3(m as f32, 0.0, 0.0), kind as u16);
         if tier >= BOSS_GUARD_TIER {
             self.spawn_enemy(BRUTE, v3(4.0, 0.0, 4.0), true);
         }

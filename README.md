@@ -1,6 +1,6 @@
 # SLAMHOP
 
-Co-op survivor 3D untuk browser (genre survivors-like): senjata menyerang otomatis, map acak per stage (bukit, sungai, pohon, jump pad), level/koin/slot skill per pemain, chest acak, shrine, altar → arena boss → map baru yang lebih sulit, endless. Maks 4 pemain online. Gerak: slide, slide-jump, bunny hop, slam, berenang.
+Co-op survivor 3D untuk browser (genre survivors-like): senjata menyerang otomatis, map acak per stage (bukit, sungai, pohon, jump pad), level/koin/slot skill per pemain, chest acak, shrine, boss sesuai jam stage (default tiap 5 menit, pilihan 3–15 menit di menu; semua diteleport ke arena setelah hitung mundur 10 detik) → chest hadiah → map baru yang lebih sulit, endless. Loop "sekali lagi": pity chest (ke-10 dijamin Epic+), jackpot chest 3%, shrine mesin slot, combo kill (koin sampai ×3), dan layar game over yang membandingkan dengan rekormu (lihat `docs/DESIGN-v3-loop.md`). Tantangan v4: 4 tingkat kesulitan (Hardcore tanpa revive, skor ×3), mini-boss laser, 8 boss dengan variasi acak, gerombolan gacha E–SSR, chest bertingkat, evolusi senjata setelah Lv 7 (lihat `docs/DESIGN-v4-challenge.md`). Maks 8 pemain online. Gerak: slide, slide-jump, bunny hop, slam, berenang.
 Nama, karakter, musuh, boss dan aset semuanya orisinal (model dibuat dengan [Sculta](https://github.com/wrong-nebula/sculta)).
 
 Desain v1: [`docs/DESIGN.md`](docs/DESIGN.md). Desain v2 (map acak, progres per pemain, boss arena, rumus kesulitan, hasil balance): [`docs/DESIGN-v2.md`](docs/DESIGN-v2.md).
@@ -11,15 +11,16 @@ Desain v1: [`docs/DESIGN.md`](docs/DESIGN.md). Desain v2 (map acak, progres per 
 |---|---|
 | W A S D | Jalan |
 | Shift | Sprint (default toggle; bisa diganti ke tahan di Pengaturan). Tanpa sprint = jalan |
-| F | Dodge roll: cepat dan kebal 0.4 dtk, pakai 35 energi (energi hanya untuk dodge, isi ulang sendiri) |
+| Caps Lock / F | Dodge roll: cepat dan kebal 0.4 dtk, pakai 35 energi (energi hanya untuk dodge, isi ulang sendiri) |
 | ← → | Putar kamera (karakter ikut menghadap) |
 | ↑ ↓ | Miringkan kamera |
 | Space | Lompat (tahan = auto bunny hop) |
-| C | Slide (saat bergerak) |
+| C / Ctrl | Slide (saat bergerak). Ctrl+W: di fullscreen ditangkap game, di jendela biasa browser minta konfirmasi sebelum keluar |
 | E | Buka chest (bayar koin) / pakai shrine |
 | 1 2 3 | Pilih kartu upgrade |
 | R | Acak ulang kartu (pertama tiap stage gratis, lalu +10 koin) |
 | M | Peta penuh: zoom dengan scroll / + − / pinch, geser dengan drag, posisi pemain lain |
+| H | Tampilkan / sembunyikan kartu kontrol (muncul otomatis tiap awal run) |
 | O | Pengaturan |
 | Enter | Mulai game (lobby / main lagi) |
 | Tab | Skor tim |
@@ -32,6 +33,7 @@ Tumbang tidak bisa bangun sendiri. Teman harus berdiri di dekatmu (≤ 2.5 m) se
 **Pengaturan** (tombol di menu, ikon gir di HUD, atau O), tersimpan di browser:
 - Gaya grafis: **Stylized** (default), **Realism** (tone mapping AgX, SSAO, pantulan environment, material tanah PBR), **Retro** (pixel).
 - Kualitas, bloom, kecerahan, kontras, saturasi, vignette, aberasi warna.
+- Resolusi dinamis (default on), rumput (on/off), tampilkan FPS (kanan atas), volume suara.
 - Getaran kamera, kurangi gerakan (tanpa reel gacha).
 - Mode sprint (toggle/tahan).
 
@@ -44,7 +46,7 @@ Jika fps < 45 selama 3 detik, kualitas turun satu tingkat otomatis.
 ```
 crates/sim      aturan game murni Rust + test
                   map.rs (map acak dari seed), nav.rs (flow field musuh), combat.rs (senjata, AI, director),
-                  world.rs (stage, altar, arena, progres per pemain), net.rs (protokol biner + interest 60 m)
+                  world.rs (stage, jam boss, arena, progres per pemain), net.rs (protokol biner + interest 60 m)
 crates/client   wasm-bindgen: prediksi gerak, decode snapshot, mode offline, buffer render
 crates/server   Cloudflare Worker (workers-rs): Durable Object Room (20 Hz) + Leaderboard
 web/            Vite + three.js: world3d.js (terrain/air/pohon), anim.js (rig blocky + pose), fx.js (postprocessing,
@@ -96,8 +98,8 @@ Kenapa bukan Netlify: Netlify Functions tidak bisa memegang WebSocket dan loop g
 
 ## Mengubah balancing
 
-- `crates/sim/src/config.rs`: semua angka (gerak, air, jump pad, slot per level, batas skill, XP, harga chest, aturan boss, overtime, skala kesulitan, batas musuh, darah, altar, enrage).
-- Rumus kesulitan: `coeff = (1 + 0.05(n−1) + menit·0.06·n^0.2) · 1.25^stage · (1+overtime) · (1+greed)`, dibatasi `cap = 1.6 + 0.12·rataLevel + 0.6·stage`. HP musuh = base·mult^1.15, damage = base·(1+0.6(mult−1)). Musuh hidup maks `min(70+45(n−1)+10·stage+8·menit, 300)`.
+- `crates/sim/src/config.rs`: semua angka (gerak, air, jump pad, slot per level, batas skill, XP, harga chest, jam boss, skala kesulitan, batas musuh, darah, enrage).
+- Rumus kesulitan: `coeff = (1 + 0.05(n−1) + menit·0.06·n^0.2) · 1.25^stage · (1+greed)`, dibatasi `cap = 1.6 + 0.12·rataLevel + 0.6·stage`. HP musuh = base·mult^1.15, damage = base·(1+0.6(mult−1)). Musuh hidup maks `min(70+45(n−1)+10·stage+8·menit, 300)`.
 - `crates/sim/src/content.rs`: tabel musuh, boss, senjata, tome.
 - Nama/deskripsi tampilan: `web/src/content.js`.
 
@@ -113,7 +115,7 @@ cargo test -p sim --release --test balance -- --ignored --nocapture
 WALK=1 cargo test -p sim --release --test balance -- --ignored --nocapture
 ```
 
-Mode Offline punya helper uji `slamhop.session().game.cheat_level()` di console (naik level instan, tidak tersedia online). Contoh: 5× `cheat_level()`, pilih kartu, berdiri di altar → arena boss.
+Mode Offline punya helper uji `slamhop.session().game.cheat_level()` di console (naik level instan, tidak tersedia online). Boss dipanggil oleh jam stage, bukan level. Untuk uji cepat di console sebelum klik Offline: `const s=document.getElementById('boss-every'); s.add(new Option('1','1')); s.value='1'` (minimum server 60 detik).
 
 Bot balance bisa difokuskan: `ONLY=4 SEEDS=8 TRACE=60 cargo test ...` (jumlah pemain, jumlah seed, cetak status tiap 60 detik).
 

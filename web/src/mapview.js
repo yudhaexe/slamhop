@@ -1,7 +1,8 @@
 // Full-screen map (M / map button): terrain image baked once per map, live markers on top,
 // zoom with wheel / + - / pinch, pan with drag. Rotates with nothing: north (−Z) is up.
 import { BIOMES } from './world3d.js';
-import { PLAYER_COLORS, SHRINES } from './content.js';
+import { PLAYER_COLORS, SHRINES, CHEST_TIERS } from './content.js';
+import { t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -139,15 +140,15 @@ export class MapView {
     };
     if (h.phase === 0) {
       dot(0, 0, h.altarReady ? 9 : 6, h.altarReady ? '#ff4a7a' : '#8a6bff', '#fff');
-      label(0, 0, h.altarReady ? 'ALTAR SIAP' : 'Altar', '#fff');
+      label(0, 0, h.altarReady ? t('Boss segera', 'Boss soon') : 'Altar', '#fff');
     }
-    for (const [x, z, free] of h.chests) dot(x, z, 5, free ? '#ffffff' : '#ffd23f', '#3a2a00');
+    for (const [x, z, free, tier] of h.chests) dot(x, z, tier >= 2 ? 6.5 : 5, free ? '#ffffff' : CHEST_TIERS[tier]?.color ?? '#ffd23f', '#3a2a00');
     for (const [kind, x, z, used] of h.shrines) if (!used) dot(x, z, 5, hex(SHRINES[kind].color), '#0008');
     if (h.boss) { dot(h.boss[3], h.boss[4], 10, '#ff2d55', '#fff'); label(h.boss[3], h.boss[4], 'BOSS', '#ff6a85'); }
     for (const p of h.players) {
       if (p.id === h.me) continue;
-      dot(p.x, p.z, 7, p.downed ? '#ff5050' : hex(PLAYER_COLORS[p.id % 4]), '#fff');
-      label(p.x, p.z, p.downed ? `${p.name} (tumbang)` : `${p.name} Lv ${p.level}`, '#fff');
+      dot(p.x, p.z, 7, p.downed ? '#ff5050' : hex(PLAYER_COLORS[p.id % PLAYER_COLORS.length]), '#fff');
+      label(p.x, p.z, p.downed ? t(`${p.name} (tumbang)`, `${p.name} (down)`) : `${p.name} Lv ${p.level}`, '#fff');
     }
     // Me: arrow pointing where I am heading.
     const heading = Math.hypot(me[3], me[5]) > 0.5 ? Math.atan2(me[3], -me[5]) : 0;
@@ -159,7 +160,7 @@ export class MapView {
     g.closePath();
     g.fillStyle = '#fff';
     g.fill();
-    g.strokeStyle = hex(PLAYER_COLORS[h.me % 4]);
+    g.strokeStyle = hex(PLAYER_COLORS[h.me % PLAYER_COLORS.length]);
     g.lineWidth = 2 * dpr;
     g.stroke();
     g.restore();

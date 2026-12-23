@@ -11,8 +11,11 @@ pub const ENERGY_REGEN: f32 = 20.0;
 pub const DODGE_TIME: f32 = 0.28;
 pub const DODGE_SPEED: f32 = 16.0;
 pub const DODGE_IFRAMES: f32 = 0.4;
-/// A player choosing upgrade cards is protected for up to this long per offer (multiplayer never pauses).
-pub const ROLL_PROTECT: f32 = 6.0;
+/// Level-up or chest opening: a short immunity when the offer appears. The game never stops, and the
+/// immunity is not tied to keeping the cards open (that was abusable: a cheap chest as a panic button).
+pub const ROLL_PROTECT: f32 = 3.0;
+/// At most one such immunity per this many seconds, so chained level-ups / chests cannot stack it.
+pub const PROTECT_COOLDOWN: f32 = 12.0;
 /// Walking (sprint toggled off) moves at this fraction of RUN_SPEED; still above SLIDE_MIN_SPEED.
 pub const WALK_SPEED: f32 = 0.6;
 pub const GROUND_ACCEL: f32 = 70.0;
@@ -36,8 +39,9 @@ pub const PLAYER_RADIUS: f32 = 0.5;
 pub const SLAM_MIN_IMPACT: f32 = 11.0;
 
 // ---- session ----
-pub const MAX_PLAYERS: usize = 4;
-pub const SERVER_TICK: f32 = 1.0 / 20.0;
+pub const MAX_PLAYERS: usize = 8;
+/// 30 Hz: ~17 ms less delay on hits and pickups than 20 Hz, for 1.5x snapshot bandwidth.
+pub const SERVER_TICK: f32 = 1.0 / 30.0;
 pub const BASE_HP: f32 = 100.0;
 pub const REVIVE_TIME: f32 = 3.0;
 pub const REVIVE_RANGE: f32 = 2.5;
@@ -49,6 +53,20 @@ pub const SCORE_PER_BOSS_TIER: f64 = 1000.0;
 
 // ---- loadout ----
 pub const MAX_WEAPON_LEVEL: u8 = 7;
+/// Weapon evolutions after max level (each a stronger, different shape of the same weapon).
+pub const MAX_EVO: u8 = 3;
+/// Boss / mini-boss ranged attacks stand still and show their red marker this long before firing.
+pub const BOSS_TELL: f32 = 0.7;
+/// How far a golem shockwave travels (starts at 1 m, grows 12 m/s for 1.4 s): the ring marker radius.
+pub const RING_REACH: f32 = 1.0 + 12.0 * 1.4;
+/// Crab wave ring reach (1 m + 12 m/s × 1.8 s).
+pub const CRAB_WAVE_REACH: f32 = 1.0 + 12.0 * 1.8;
+/// Guardian crab: starts this high, falls this fast, its landing rings reach this far.
+pub const PUNISH_DROP: f32 = 60.0;
+pub const PUNISH_FALL: f32 = 30.0;
+pub const PUNISH_LAND_REACH: f32 = 1.0 + 12.0 * 2.6;
+/// Fan spread between boss spit/spear lines (radians); clients draw the marker with the same value.
+pub const BOSS_FAN_SPREAD: f32 = 0.2;
 pub const MAX_TOME_LEVEL: u8 = 10;
 /// common, rare, epic, legendary
 pub const RARITY_MULT: [f32; 4] = [1.0, 1.4, 1.8, 2.5];
@@ -114,23 +132,103 @@ pub fn chest_cost(opened: u32, stage: u32) -> u32 {
 }
 /// Chests on the field at once: base + per extra player. Respawn somewhere else after a delay.
 /// 8 on a ~110 m map keeps one within ~30 m of a walking player.
-pub const CHESTS_BASE: usize = 8;
+pub const CHESTS_BASE: usize = 14;
 pub const CHESTS_PER_PLAYER: usize = 3;
-pub const CHEST_RESPAWN: (f32, f32) = (10.0, 20.0);
+pub const CHEST_RESPAWN: (f32, f32) = (6.0, 12.0);
+/// Chest tiers, visible on the map: Kayu, Perak, Emas, Pelangi.
+/// (spawn weight, price multiplier, rarity floor for ONE card, extra luck).
+pub const CHEST_TIERS: [(u32, f32, u8, f32); 4] = [(60, 1.0, 0, 0.6), (25, 1.5, 1, 0.8), (12, 2.5, 2, 1.0), (3, 4.0, 3, 1.5)];
+/// Cards in a chest offer: weights for 1, 2 and 3 cards. The tier floor applies to the first only.
+pub const CHEST_CARDS: [u32; 3] = [35, 45, 20];
 pub const INTERACT_RANGE: f32 = 4.0;
 
 // ---- Stages and the boss altar
-/// Boss k (1-based) unlocks when the chosen player level reaches BOSS_LEVEL_STEP * k.
-pub const BOSS_LEVEL_STEP: u32 = 5;
-/// 0 = highest player level, 1 = average, 2 = lowest.
-pub const BOSS_LEVEL_RULE: u8 = 1;
-/// Everyone alive stands on the altar this long to teleport to the boss arena.
-pub const ALTAR_CHARGE: f32 = 3.0;
-/// Altar ready but ignored this long: overtime starts (spawns and elites ramp up).
-pub const OVERTIME_AFTER: f32 = 60.0;
-pub const OVERTIME_PER_MIN: f32 = 0.25;
+/// Boss timing is by the stage clock, not by level: levels are per player, and a level gate let one
+/// player farm while another dragged the average (and a safe altar zone could be camped).
+/// Default seconds into each stage before the boss call starts; the room picks its own (menu
+/// "Boss tiap", sent with Start) within BOSS_AFTER_RANGE.
+pub const BOSS_AFTER: f32 = 300.0;
+pub const BOSS_AFTER_RANGE: (f32, f32) = (60.0, 1800.0);
+/// Countdown from the boss call to the teleport, so nobody is yanked mid-fight or mid-chest.
+pub const BOSS_TELEPORT_DELAY: f32 = 10.0;
 /// After the boss dies: time to grab the loot before the next stage.
 pub const STAGE_EXIT_DELAY: f32 = 8.0;
+/// After a boss: one free chest per player; the exit countdown waits for them, at most this long.
+pub const BOSS_CHEST_WAIT: f32 = 30.0;
+
+/// Difficulty preset (menu "Kesulitan", sent with Start). docs/DESIGN-v4-challenge.md §1.
+#[derive(Clone, Copy, Debug)]
+pub struct Difficulty {
+    pub hp: f32,
+    pub dmg: f32,
+    pub spawn: f32,
+    /// Enemy power gained per minute of *run* time (the clock never resets between stages).
+    pub per_min: f32,
+    /// Enemies are at least this share of the level/stage cap, so fast levelling is chased.
+    pub floor: f32,
+    /// Run seconds before spitters (ranged enemies) join the roster.
+    pub ranged_at: f32,
+    /// Extra elite chance (0.5 = +50%).
+    pub elite: f32,
+    /// Share of spitter shots that are lobbed mortars with a ground marker.
+    pub mortar: f32,
+    pub revive: bool,
+    pub score: f32,
+}
+// v5: every preset 25% easier than v4 (hp, dmg, spawn, per_min, floor × 0.75); bosses unchanged (see DIFF_V5).
+pub const DIFF_V5: f32 = 0.75;
+pub const DIFFICULTIES: [Difficulty; 4] = [
+    // Easy
+    Difficulty { hp: 0.75, dmg: 0.75, spawn: 0.75, per_min: 0.045, floor: 0.0, ranged_at: 480.0, elite: 0.0, mortar: 0.0, revive: true, score: 1.0 },
+    // Normal
+    Difficulty { hp: 1.2, dmg: 1.05, spawn: 0.975, per_min: 0.09, floor: 0.34, ranged_at: 300.0, elite: 0.0, mortar: 0.3, revive: true, score: 1.0 },
+    // Hard
+    Difficulty { hp: 1.8, dmg: 1.425, spawn: 1.2, per_min: 0.135, floor: 0.45, ranged_at: 180.0, elite: 0.5, mortar: 0.45, revive: true, score: 1.0 },
+    // Hardcore: no revive; downed players sit out until the run ends.
+    Difficulty { hp: 2.4, dmg: 1.875, spawn: 1.425, per_min: 0.1875, floor: 0.5625, ranged_at: 60.0, elite: 0.5, mortar: 0.6, revive: false, score: 3.0 },
+];
+pub const DIFF_DEFAULT: u8 = 1;
+/// Spitter mortar: seconds from launch to impact, blast radius.
+pub const MORTAR_DELAY: f32 = 1.4;
+pub const MORTAR_RADIUS: f32 = 2.4;
+/// Sentinel mini-boss: appears at this share of the boss clock; laser timings and beam half-width.
+pub const SENTINEL_AT: f32 = 0.5;
+/// Swarm gacha tiers E, D, C, B, A, S, SS, SSR: roll weights. Size grows 35% per tier, elites 6% per
+/// tier, SS brings one mini-boss and SSR two; clearing the wave drops a free chest of tier/2.
+pub const SWARM_TIERS: [u32; 8] = [28, 22, 17, 13, 9, 6, 3, 2];
+/// Seconds the reel spins on clients before the swarm arrives.
+pub const SWARM_REVEAL: f32 = 1.5;
+pub const LASER_EVERY: f32 = 5.0;
+pub const LASER_WARN: f32 = 1.1;
+pub const LASER_FIRE: f32 = 0.25;
+pub const LASER_WIDTH: f32 = 0.9;
+/// Jumping this high over the beam's base dodges it.
+pub const LASER_HEIGHT: f32 = 2.0;
+
+// ---- "one more go" loop (docs/DESIGN-v3-loop.md). Odds are shown to players as-is.
+/// The Nth paid chest in a row without an Epic+ card is guaranteed Epic+.
+pub const CHEST_PITY: u8 = 10;
+/// Paid-chest jackpot: Legendary card plus gold = chest cost × CHEST_JACKPOT_GOLD.
+pub const CHEST_JACKPOT: f32 = 0.03;
+pub const CHEST_JACKPOT_GOLD: u32 = 3;
+/// Slot shrine reel weights: coin, heart, crystal, star, skull, seven.
+pub const SLOT_WEIGHTS: [u32; 6] = [30, 22, 22, 14, 9, 3];
+/// Spin cost as a fraction of the spinner's chest cost.
+pub const SLOT_COST: f32 = 0.5;
+pub const SLOT_SPINS: u8 = 8;
+pub const SLOT_COOLDOWN: f32 = 3.0;
+/// Gold paid, in spin costs: three coins, two coins, three sevens (plus a Legendary card), two sevens.
+pub const SLOT_PAY_COIN3: f32 = 6.0;
+pub const SLOT_PAY_COIN2: f32 = 2.5;
+pub const SLOT_PAY_SEVEN3: f32 = 10.0;
+pub const SLOT_PAY_SEVEN2: f32 = 3.0;
+/// Three skulls: an elite wave; still standing after CURSE_TIME pays CURSE_PAY spin costs.
+pub const CURSE_TIME: f32 = 20.0;
+pub const CURSE_PAY: f32 = 3.0;
+/// Kills within this many seconds of the last keep the combo going.
+pub const COMBO_WINDOW: f32 = 2.5;
+/// (combo reached, coin multiplier) for coins the player picks up.
+pub const COMBO_TIERS: [(u32, f32); 4] = [(10, 1.25), (25, 1.5), (50, 2.0), (100, 3.0)];
 pub const SCORE_PER_STAGE: f64 = 500.0;
 /// Boss summons at most this many minions alive.
 pub const BOSS_MINION_CAP: usize = 12;
@@ -148,8 +246,6 @@ pub const STAGE_FACTOR: f32 = 1.25;
 pub const CAP_BASE: f32 = 1.6;
 pub const CAP_PER_LEVEL: f32 = 0.12;
 pub const CAP_PER_STAGE: f32 = 0.6;
-/// Overtime may push past the cap by at most this fraction.
-pub const OVERTIME_CAP_BONUS: f32 = 0.5;
 pub const ARMOR_PER_STAGE: f32 = 0.03;
 pub const ARMOR_MAX: f32 = 0.4;
 pub const SPEED_PER_STAGE: f32 = 0.04;
@@ -177,12 +273,6 @@ pub const FIELD_HEAL_VALUE: f32 = 25.0;
 pub const HEAL_RESPAWN: f32 = 15.0;
 /// Never more heals than this on the floor (they do not expire).
 pub const MAX_HEALS: usize = 40;
-/// While someone stands on a ready altar it pulses: knocks enemies back and chips them.
-pub const ALTAR_PULSE_EVERY: f32 = 0.75;
-pub const ALTAR_PULSE_RADIUS: f32 = 10.0;
-pub const ALTAR_PULSE_KNOCK: f32 = 16.0;
-/// Fraction of max HP per pulse (bosses immune).
-pub const ALTAR_PULSE_DMG: f32 = 0.15;
 /// Boss fight longer than this: the boss enrages (faster, harder hits), fully after another BOSS_ENRAGE_RAMP.
 pub const BOSS_ENRAGE_AFTER: f32 = 60.0;
 pub const BOSS_ENRAGE_RAMP: f32 = 60.0;

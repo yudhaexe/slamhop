@@ -2,6 +2,8 @@
 // leg_l, leg_r, tail, wing_l, wing_r, jaw); parts named `<joint>__x` ride along with their joint.
 // A small state machine blends between poses so slide/jump/land transitions are smooth.
 import * as THREE from 'three';
+import { flushInstances } from './instancing.js';
+import { bakeParts, isBakedAway } from './bake.js';
 
 export const JOINTS = ['body', 'head', 'arm_l', 'arm_r', 'leg_l', 'leg_r', 'tail', 'wing_l', 'wing_r', 'jaw'];
 // Joints that hang off the torso (they follow its lean); the rest hang off the root.
@@ -165,6 +167,8 @@ export class InstancedRig {
   constructor(model, max, scene) {
     const r = rig(model.clone(true));
     const root = r.root;
+    // One instanced draw per joint and material class instead of one per modelled part.
+    bakeParts(root, new Set([root, ...Object.values(r.joints)]));
     root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4();
     // Joint table in parent-before-child order.
@@ -184,7 +188,7 @@ export class InstancedRig {
     // Pieces: geometry in its owning joint's space.
     this.pieces = [];
     root.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || isBakedAway(o)) return;
       let p = o, owner = -1;
       while (p && p !== root) { if (index.has(p)) { owner = index.get(p); break; } p = p.parent; }
       const ownerWorld = owner >= 0 ? this.joints[owner].world0 : new THREE.Matrix4();
@@ -230,10 +234,6 @@ export class InstancedRig {
   }
 
   end() {
-    for (const p of this.pieces) {
-      p.mesh.count = this.n;
-      p.mesh.instanceMatrix.needsUpdate = true;
-      if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
-    }
+    for (const p of this.pieces) flushInstances(p.mesh, this.n);
   }
 }

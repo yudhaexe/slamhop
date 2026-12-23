@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sim::config::SERVER_TICK;
-use sim::net::{decode_c2s, encode_full, encode_snapshot, encode_welcome, C2S};
+use sim::net::{decode_c2s, encode_full, encode_pong, encode_snapshot, encode_welcome, C2S};
 use sim::world::World;
 use worker::*;
 
@@ -209,12 +209,13 @@ impl DurableObject for Room {
             (C2S::Interact, Some(p)) => g.world.interact(p),
             (C2S::Slam(power), Some(p)) => g.world.slam(p, power),
             (C2S::Reroll, Some(p)) => g.world.reroll(p),
-            (C2S::Start, Some(_)) => {
+            (C2S::Ping(t), _) => ws.send_with_bytes(encode_pong(t))?,
+            (C2S::Start { boss_after, diff }, Some(_)) => {
                 if g.world.over {
                     g.submitted = false;
                     g.roster = g.world.players.iter().filter(|p| p.active).map(|p| p.name.clone()).collect();
                 }
-                g.world.start();
+                g.world.start_with(boss_after as f32, diff);
             }
             _ => {}
         }

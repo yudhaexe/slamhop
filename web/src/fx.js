@@ -1,10 +1,10 @@
 // Screen effects and camera feel: pmndrs/postprocessing (bloom, shockwave, chromatic aberration,
-// SMAA, vignette, tone mapping, colour grading, SSAO for Realism, pixelation for Retro), trauma-based camera shake (Eiserloh, GDC 2016: shake = trauma², smooth
+// FXAA, vignette, tone mapping, colour grading, SSAO for Realism, pixelation for Retro), trauma-based camera shake (Eiserloh, GDC 2016: shake = trauma², smooth
 // noise, includes roll), FOV kick, landing dip, hit-stop and automatic quality scaling.
 import * as THREE from 'three';
 import {
-  EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, VignetteEffect, ChromaticAberrationEffect,
-  ShockWaveEffect, ToneMappingEffect, ToneMappingMode, SMAAPreset, BrightnessContrastEffect, HueSaturationEffect,
+  EffectComposer, RenderPass, EffectPass, BloomEffect, FXAAEffect, VignetteEffect, ChromaticAberrationEffect,
+  ShockWaveEffect, ToneMappingEffect, ToneMappingMode, BrightnessContrastEffect, HueSaturationEffect,
   PixelationEffect, SSAOEffect, NormalPass,
 } from 'postprocessing';
 import { loadSettings, saveSettings } from './settings.js';
@@ -31,6 +31,7 @@ export class Fx {
     this.settings = loadSettings();
     this.slow = 0;
     this.fpsAvg = 60;
+    this.scene = scene;
 
     const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
     composer.addPass(new RenderPass(scene, camera));
@@ -51,14 +52,15 @@ export class Fx {
     this.hue = new HueSaturationEffect();
     this.pixel = new PixelationEffect(5);
     this.chroma = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0, 0), radialModulation: true, modulationOffset: 0.25 });
-    this.main = new EffectPass(camera, this.bloom, this.shock, this.tone, this.grade, this.hue, this.vignette);
+    // Every full-screen pass costs a read + write of the whole frame, so the grade and AA share one pass
+    // (two variants, one enabled), and the UV-warping shock wave runs only while a wave is out.
+    const grade = [this.bloom, this.tone, this.grade, this.hue, this.vignette];
+    this.mainAA = new EffectPass(camera, ...grade, new FXAAEffect());
+    this.main = new EffectPass(camera, ...grade);
+    this.shockPass = new EffectPass(camera, this.shock);
     this.chromaPass = new EffectPass(camera, this.chroma);
     this.pixelPass = new EffectPass(camera, this.pixel);
-    this.smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
-    composer.addPass(this.main);
-    composer.addPass(this.chromaPass);
-    composer.addPass(this.pixelPass);
-    composer.addPass(this.smaaPass);
+    for (const p of [this.mainAA, this.main, this.shockPass, this.chromaPass, this.pixelPass]) composer.addPass(p);
     this.composer = composer;
     this.applySettings();
   }
@@ -87,11 +89,20 @@ export class Fx {
   /** 0 = low, 1 = medium, 2 = high. */
   applyQuality() {
     const q = this.quality;
-    this.r.setPixelRatio(Math.min(devicePixelRatio, [0.75, 1, 1.5][q]));
+    // Full resolution at every level (never below the screen's CSS pixels); quality only changes effects.
+    this.r.setPixelRatio(Math.min(devicePixelRatio, [1, 1, 1.5][q]));
     const s = this.settings;
     this.r.shadowMap.enabled = q > 0;
+    const size = q > 1 ? 2048 : 1024;
+    this.scene.traverse((o) => {
+      if (!o.isDirectionalLight || !o.castShadow || o.shadow.mapSize.x === size) return;
+      o.shadow.mapSize.set(size, size);
+      o.shadow.map?.dispose();
+      o.shadow.map = null;
+    });
     // Retro keeps hard pixel edges, so no AA; AO only where the GPU can afford it.
-    this.smaaPass.enabled = q > 1 && s.preset !== 'retro';
+    this.mainAA.enabled = q > 1 && s.preset !== 'retro';
+    this.main.enabled = !this.mainAA.enabled;
     this.normalPass.enabled = this.aoPass.enabled = s.preset === 'realism' && q > 0;
     this.pixelPass.enabled = s.preset === 'retro';
     this.pixel.granularity = q > 1 ? 6 : 4;
@@ -121,7 +132,16 @@ export class Fx {
     // Landing dip: critically-damped spring back to 0.
     this.dipV += (-this.dip * 120 - this.dipV * 18) * dt;
     this.dip += this.dipV * dt;
-    // Adaptive quality: drop a level after 3 s under 45 fps, never raise automatically.
+    this.adapt(dt);
+    if (this.hitstop > 0) {
+      this.hitstop -= dt;
+      return 0;
+    }
+    return dt;
+  }
+
+  /** Adaptive quality: drop one level (effects, never resolution) after 3 s under 45 fps; never raises. */
+  adapt(dt) {
     this.fpsAvg += (1 / Math.max(dt, 1e-3) - this.fpsAvg) * 0.05;
     this.slow = this.fpsAvg < 45 ? this.slow + dt : 0;
     if (this.slow > 3 && this.quality > 0) {
@@ -129,11 +149,6 @@ export class Fx {
       this.slow = 0;
       this.applySettings();
     }
-    if (this.hitstop > 0) {
-      this.hitstop -= dt;
-      return 0;
-    }
-    return dt;
   }
 
   /** After the camera is placed and aimed: add shake rotation/offset. */
@@ -152,8 +167,9 @@ export class Fx {
   render(dt) {
     const k = this.hurt;
     this.chromaPass.enabled = k > 0.01 && this.quality > 0 && this.settings.chroma;
+    this.shockPass.enabled = this.shock.active;
     // The composer only presents from the last pass: route output to the last enabled one.
-    const passes = [this.main, this.chromaPass, this.pixelPass, this.smaaPass];
+    const passes = [this.mainAA, this.main, this.shockPass, this.chromaPass, this.pixelPass];
     const on = passes.filter((p) => p.enabled);
     for (const p of passes) p.renderToScreen = p === on[on.length - 1];
     this.chroma.offset.set(0.006 * k, 0.004 * k);

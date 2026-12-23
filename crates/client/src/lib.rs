@@ -30,6 +30,7 @@ pub struct Game {
     cur: Option<Snapshot>,
     cur_at: f64,
     interval: f64,
+    ping_ms: f64,
     teleported: bool,
     tick_acc: f32,
     send_acc: f32,
@@ -72,7 +73,8 @@ impl Game {
             prev: None,
             cur: None,
             cur_at: 0.0,
-            interval: 50.0,
+            interval: (SERVER_TICK * 1000.0) as f64,
+            ping_ms: 0.0,
             teleported: true,
             tick_acc: 0.0,
             send_acc: 0.0,
@@ -84,7 +86,6 @@ impl Game {
         };
         if offline {
             let mut w = World::new(seed);
-            w.pause_on_cards = true;
             let id = w.add_player(&name, weapon).unwrap_or(0);
             g.body = Body::new(w.players[id].pos);
             g.me = Some(id as u8);
@@ -108,7 +109,8 @@ impl Game {
                     C2S::State { pos, yaw, flags } => w.set_player_state(me, pos, yaw, flags),
                     C2S::Pick(i) => w.pick(me, i as usize),
                     C2S::Interact => w.interact(me),
-                    C2S::Start => w.start(),
+                    C2S::Start { boss_after, diff } => w.start_with(boss_after as f32, diff),
+                    C2S::Ping(_) => {}
                     C2S::Slam(p) => w.slam(me, p),
                     C2S::Reroll => w.reroll(me),
                     C2S::Hello { .. } => {}
@@ -199,6 +201,8 @@ impl Game {
         match decode_s2c(data) {
             Some(S2C::Welcome(id)) => self.me = Some(id),
             Some(S2C::Full) => self.full = true,
+            // f32 keeps ms exactly only below ~4.6 h of page time; plenty for one session.
+            Some(S2C::Pong(t)) => self.ping_ms = now - t as f64,
             Some(S2C::Snap(s)) => {
                 let s = *s;
                 if s.map_seq != self.map_seq || self.map.seed != s.map_seed {
@@ -252,8 +256,18 @@ impl Game {
     pub fn interact(&mut self) {
         self.send(C2S::Interact);
     }
-    pub fn start(&mut self) {
-        self.send(C2S::Start);
+    /// boss_after: the room's boss interval in seconds (menu "Boss tiap"); diff: index into DIFFICULTIES.
+    pub fn start(&mut self, boss_after: u16, diff: u8) {
+        self.send(C2S::Start { boss_after, diff });
+    }
+    /// Round-trip probe; the answer arrives as `ping()` (ms). Offline there is no network: ping stays 0.
+    pub fn send_ping(&mut self, now: f64) {
+        if self.local.is_none() {
+            self.send(C2S::Ping(now as f32));
+        }
+    }
+    pub fn ping(&self) -> f64 {
+        self.ping_ms
     }
     /// New card choices (first per stage free, then gold).
     pub fn reroll(&mut self) {
@@ -304,6 +318,51 @@ impl Game {
             let me = me as usize;
             w.players[me].xp += w.xp_needed(me);
             w.players[me].hp = w.players[me].stats.max_hp;
+        }
+    }
+    /// Offline-only test helper: 5000 gold and a fresh slot shrine at your feet. No effect online.
+    pub fn cheat_slot(&mut self) {
+        if let (Some(w), Some(me)) = (&mut self.local, self.me) {
+            let me = me as usize;
+            w.players[me].gold += 5000;
+            let at = w.players[me].pos;
+            if let Some(s) = w.shrines.iter_mut().find(|s| s.kind == sim::world::S_SLOT) {
+                s.pos = at;
+                s.spins = 0;
+                s.used = false;
+                s.ready_at = 0.0;
+            }
+        }
+    }
+    /// Offline-only test helper: max every weapon (evolution offers) and spawn a mini of boss `kind` nearby. No effect online.
+    pub fn cheat_evo(&mut self, kind: u8) {
+        if let (Some(w), Some(me)) = (&mut self.local, self.me) {
+            let me = me as usize;
+            for x in &mut w.players[me].weapons {
+                x.level = sim::config::MAX_WEAPON_LEVEL;
+            }
+            w.players[me].level += 3;
+            w.players[me].queue.push(sim::world::Offer { floor: 0, luck: 0.0, chest: false, cards: 0 });
+            let p = w.players[me].pos;
+            let _ = (0..48).find_map(|k| {
+                let a = k as f32 * 0.9;
+                w.spawn_enemy(kind, p + sim::math::v3(a.cos(), 0.0, a.sin()) * (14.0 + k as f32 * 0.3), true)
+            });
+        }
+    }
+    /// Anti-cheat: the Guardian crab (local world only; online the page first switches to a local run).
+    pub fn punish(&mut self) {
+        if let Some(w) = &mut self.local {
+            w.punish();
+        }
+    }
+    /// Offline-only test helper: 5000 gold and a chest of `tier` at your feet. No effect online.
+    pub fn cheat_chest(&mut self, tier: u8) {
+        if let (Some(w), Some(me)) = (&mut self.local, self.me) {
+            let me = me as usize;
+            w.players[me].gold += 5000;
+            let pos = w.players[me].pos;
+            w.chests.push(sim::world::Chest { pos, free: false, tier: tier.min(3) });
         }
     }
     pub fn is_full(&self) -> bool {
@@ -373,11 +432,12 @@ impl Game {
                 let pos = others.chunks(8).find(|c| c[0] as u8 == p.id).map_or(p.pos, |c| v3(c[1], c[2], c[3]));
                 (pos, p.flags & F_SLIDING != 0)
             };
-            let lvl = |k: u8| p.weapons.iter().find(|w| w.0 == k).map(|w| w.1);
-            let orbit = lvl(sim::content::W_ORBIT).map_or(0.0, |l| (2 + l / 2 + p.proj) as f32);
-            let aura = lvl(sim::content::W_AURA).map_or(0.0, |l| 3.2 * p.area * (1.0 + 0.05 * l as f32));
+            // Level byte: low nibble level, high nibble evolution (mirrors sim update_weapons).
+            let lvl = |k: u8| p.weapons.iter().find(|w| w.0 == k).map(|w| (w.1 & 15, (w.1 >> 4) as f32));
+            let orbit = lvl(sim::content::W_ORBIT).map_or(0.0, |(l, e)| (2 + l / 2 + p.proj) as f32 + 2.0 * e);
+            let aura = lvl(sim::content::W_AURA).map_or(0.0, |(l, e)| 3.2 * p.area * (1.0 + 0.05 * l as f32) * (1.0 + 0.3 * e));
             let saw = match lvl(sim::content::W_SAW) {
-                Some(l) if sliding => 1.9 * p.area * (1.0 + 0.06 * l as f32),
+                Some((l, e)) if sliding || e > 0.0 => 1.9 * p.area * (1.0 + 0.06 * l as f32) * (1.0 + 0.2 * e) * if sliding { 1.0 } else { 0.6 },
                 _ => 0.0,
             };
             out.extend_from_slice(&[p.id as f32, pos.x, pos.y, pos.z, orbit, aura, p.area, saw]);
@@ -443,7 +503,17 @@ impl Game {
         let Some(s) = &self.cur else { return "null".into() };
         let mut j = String::with_capacity(2048);
         let here = self.body.pos;
-        let near_chest = s.chests.iter().any(|c| c.pos.dist_flat(here) < INTERACT_RANGE);
+        // Nearest chest in reach: its tier (-1 = none) and what it costs me.
+        let base = s.me.as_ref().map_or(0, |m| m.chest_cost);
+        let (near_chest, near_cost) = s
+            .chests
+            .iter()
+            .filter(|c| c.pos.dist_flat(here) < INTERACT_RANGE)
+            .min_by(|a, b| a.pos.dist2_flat(here).total_cmp(&b.pos.dist2_flat(here)))
+            .map_or((-1, 0), |c| {
+                let cost = if c.free { 0 } else { (base as f32 * CHEST_TIERS[c.tier.min(3) as usize].1).round() as u32 };
+                (c.tier as i32, cost)
+            });
         let near_shrine = s
             .shrines
             .iter()
@@ -451,7 +521,7 @@ impl Game {
             .map_or(-1, |x| x.kind as i32);
         let _ = write!(
             j,
-            r#"{{"me":{},"time":{:.2},"stageTime":{:.2},"started":{},"over":{},"phase":{},"stage":{},"biome":{},"score":{},"kills":{},"bosses":{},"bossWarn":{:.2},"bossLevel":{},"altarReady":{},"altar":{:.2},"overtime":{:.2},"exit":{:.2},"mult":{:.2},"speed":{:.2},"swimming":{},"nearChest":{},"nearShrine":{},"#,
+            r#"{{"me":{},"time":{:.2},"stageTime":{:.2},"started":{},"over":{},"phase":{},"stage":{},"biome":{},"score":{},"kills":{},"bosses":{},"bossWarn":{:.2},"bossIn":{},"diff":{},"altarReady":{},"altar":{:.2},"exit":{:.2},"mult":{:.2},"speed":{:.2},"swimming":{},"nearChest":{},"nearChestCost":{},"nearShrine":{},"#,
             self.me.map_or(-1, |m| m as i32),
             s.time,
             s.stage_time,
@@ -464,15 +534,16 @@ impl Game {
             s.kills,
             s.bosses,
             s.boss_warn,
-            s.boss_level,
+            s.boss_in,
+            s.diff,
             s.altar_ready,
             s.altar,
-            s.overtime,
             s.exit_timer,
             s.mult,
             self.body.vel.len_flat(),
             self.body.swimming,
             near_chest,
+            near_cost,
             near_shrine
         );
         match s.boss {
@@ -515,7 +586,7 @@ impl Game {
         }
         j.push_str(r#"],"chests":["#);
         for (i, c) in s.chests.iter().enumerate() {
-            let _ = write!(j, r#"{}[{:.1},{:.1},{}]"#, if i > 0 { "," } else { "" }, c.pos.x, c.pos.z, c.free);
+            let _ = write!(j, r#"{}[{:.1},{:.1},{},{}]"#, if i > 0 { "," } else { "" }, c.pos.x, c.pos.z, c.free, c.tier);
         }
         j.push(']');
         if let Some(m) = &s.me {
@@ -523,7 +594,7 @@ impl Game {
             let pairs = |v: &[(u8, u8)]| v.iter().map(|(a, b)| format!("[{a},{b}]")).collect::<Vec<_>>().join(",");
             let _ = write!(
                 j,
-                r#","level":{},"xp":{:.2},"xpNeed":{:.2},"gold":{},"chestCost":{},"rerollCost":{},"slots":[{},{}],"caps":[{},{}],"stats":{{"dmg":{:.2},"cd":{:.2},"area":{:.2},"proj":{},"speed":{:.2},"xp":{:.2},"maxHp":{:.0},"regen":{:.2},"magnet":{:.2},"crit":{:.2},"luck":{:.2},"armor":{:.2},"jump":{:.2},"slide":{:.2},"gold":{:.2}}},"weapons":[{}],"tomes":[{}],"cards":[{}],"queued":{}"#,
+                r#","level":{},"xp":{:.2},"xpNeed":{:.2},"gold":{},"chestCost":{},"rerollCost":{},"slots":[{},{}],"caps":[{},{}],"stats":{{"dmg":{:.2},"cd":{:.2},"area":{:.2},"proj":{},"speed":{:.2},"xp":{:.2},"maxHp":{:.0},"regen":{:.2},"magnet":{:.2},"crit":{:.2},"luck":{:.2},"armor":{:.2},"jump":{:.2},"slide":{:.2},"gold":{:.2}}},"weapons":[{}],"tomes":[{}],"cards":[{}],"queued":{},"combo":[{},{:.2}],"pity":{},"curse":{}"#,
                 m.level,
                 m.xp,
                 m.xp_need,
@@ -549,10 +620,14 @@ impl Game {
                 st.jump,
                 st.slide,
                 st.gold,
-                pairs(&m.weapons),
+                m.weapons.iter().map(|w| format!("[{},{},{}]", w.0, w.1 & 15, w.1 >> 4)).collect::<Vec<_>>().join(","),
                 pairs(&m.tomes),
                 m.cards.iter().map(|c| format!("[{},{},{},{:.2}]", c.kind, c.id, c.rarity, c.mult())).collect::<Vec<_>>().join(","),
-                m.queued
+                m.queued,
+                m.combo,
+                m.combo_left,
+                m.pity,
+                m.curse
             );
         }
         j.push('}');

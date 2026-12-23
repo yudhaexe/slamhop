@@ -1,17 +1,70 @@
 // three.js scene: map (world3d), blocky animated players and enemies, pickups, projectiles,
 // hazards, effects and the third-person camera. Post effects and camera feel live in fx.js.
 import * as THREE from 'three';
+import { flushInstances } from './instancing.js';
+import { bakeParts } from './bake.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ENEMY_MODELS, FLYERS, PLAYER_COLORS, EV, AFFIXES, SHRINES } from './content.js';
+import { ENEMY_MODELS, FLYERS, PLAYER_COLORS, EV, AFFIXES, SHRINES, CHEST_TIERS, GOLEM_TINT, BOSS_FAN_SPREAD, markLines } from './content.js';
 import { World3D, BIOMES } from './world3d.js';
 import { rig, Animator, applyPose, InstancedRig } from './anim.js';
 import { Fx } from './fx.js';
 import { Vfx } from './vfx.js';
 
+/** Original voxel crab (boss kind 18): body, eye stalks, two big claws, six legs. Faces +z. */
+function makeCrab(scene) {
+  const g = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: 0xe8743b, roughness: 0.55, flatShading: true, emissive: 0x000000 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x9a3f1c, roughness: 0.7, flatShading: true });
+  const black = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.3 });
+  const box = (parent, w, h, d, m, x, y, z) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    parent.add(o);
+    return o;
+  };
+  box(g, 4.4, 1.5, 3.2, shell, 0, 1.7, 0);
+  box(g, 3.4, 0.6, 2.4, shell, 0, 2.7, -0.1);
+  for (const sx of [-1, 1]) {
+    box(g, 0.25, 0.9, 0.25, dark, sx * 0.7, 3.2, 1.2);
+    box(g, 0.5, 0.5, 0.5, black, sx * 0.7, 3.75, 1.2);
+  }
+  const claws = [-1, 1].map((sx) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 2.4, 1.9, 1.3);
+    g.add(arm);
+    box(arm, 0.6, 0.6, 1.6, dark, 0, 0, 0.6);
+    const hand = new THREE.Group();
+    hand.position.set(0, 0.1, 1.6);
+    arm.add(hand);
+    box(hand, 1.4, 0.9, 1.6, shell, 0, 0, 0.6);
+    const top = new THREE.Group();
+    top.position.set(0, 0.45, 1.3);
+    hand.add(top);
+    box(top, 1.2, 0.45, 1.5, shell, 0, 0, 0.7);
+    box(hand, 1.1, 0.4, 1.3, dark, 0, -0.35, 1.9);
+    return { arm, top };
+  });
+  const legs = [];
+  for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 2.1, 1.4, 0.9 - k * 0.95);
+    g.add(leg);
+    box(leg, 1.8, 0.3, 0.3, dark, sx * 0.9, 0, 0);
+    box(leg, 0.3, 1.4, 0.3, dark, sx * 1.75, -0.65, 0);
+    leg.userData.sx = sx;
+    legs.push(leg);
+  }
+  g.visible = false;
+  scene.add(g);
+  return { g, shell, claws, legs };
+}
+
 const MODELS = ['player', 'grunt', 'runner', 'brute', 'spitter', 'bomber', 'leaper', 'wisp', 'shield', 'golem', 'queen', 'warden', 'treant',
   'chest', 'shrine', 'altar', 'pad', 'tree_pine', 'tree_round', 'tree_swamp', 'rock', 'pillar'];
+const STATIC_BAKE = new Set(['chest', 'shrine', 'altar', 'pad', 'tree_pine', 'tree_round', 'tree_swamp', 'rock', 'pillar']);
 const TAU = Math.PI * 2;
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
@@ -56,9 +109,7 @@ class Pool {
     this.m.setColorAt(i, color);
   }
   end() {
-    this.m.count = this.n;
-    this.m.instanceMatrix.needsUpdate = true;
-    if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true;
+    flushInstances(this.m, this.n);
   }
 }
 
@@ -79,30 +130,69 @@ function nameSprite(text, color) {
   return s;
 }
 
+/** Procedural skybox: gradient, sun disc + glow, drifting blocky clouds, stars for the arena. One draw. */
 function skyDome(top, bottom) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { uTop: { value: new THREE.Color(top) }, uBottom: { value: new THREE.Color(bottom) } },
+    uniforms: {
+      uTop: { value: new THREE.Color(top) }, uBottom: { value: new THREE.Color(bottom) },
+      uSunDir: { value: new THREE.Vector3(30, 60, 20).normalize() }, uSunCol: { value: new THREE.Color(0xfff1d6) },
+      uTime: { value: 0 }, uCloud: { value: 0.45 }, uStars: { value: 0 },
+    },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 uTop; uniform vec3 uBottom; varying vec3 vP; void main(){ float k = smoothstep(-0.1, 0.6, vP.y); gl_FragColor = vec4(mix(uBottom, uTop, k), 1.0); }',
+    fragmentShader: `
+uniform vec3 uTop, uBottom, uSunDir, uSunCol; uniform float uTime, uCloud, uStars;
+varying vec3 vP;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p *= 2.07; a *= 0.5; } return v; }
+void main() {
+  vec3 d = normalize(vP);
+  vec3 col = mix(uBottom, uTop, smoothstep(-0.1, 0.6, d.y));
+  float sd = max(dot(d, uSunDir), 0.0);
+  col += uSunCol * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.5);
+  col += uSunCol * smoothstep(0.9986, 0.9993, sd) * 2.5;
+  if (d.y > 0.0 && uCloud > 0.0) {
+    // Clouds on a plane overhead, sampled in blocks to match the voxel world.
+    vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.005);
+    vec2 q = floor(uv * 7.0) / 7.0;
+    float c = fbm(q);
+    float cov = smoothstep(1.0 - uCloud, 1.0 - uCloud + 0.12, c);
+    float under = fbm(q + uSunDir.xz * 0.12);
+    vec3 cc = mix(vec3(1.0), uBottom, 0.25) * (0.9 + 0.3 * pow(sd, 3.0)) * (1.0 - 0.22 * smoothstep(0.45, 0.8, under));
+    col = mix(col, cc, cov * smoothstep(0.0, 0.2, d.y) * 0.92);
+  }
+  if (uStars > 0.0) {
+    vec3 sp = floor(d * 260.0);
+    float st = step(0.9965, h21(sp.xy + sp.z * 7.13)) * (0.6 + 0.4 * sin(uTime * 3.0 + sp.x));
+    col += st * uStars * smoothstep(0.0, 0.25, d.y);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(380, 24, 12), mat);
   m.renderOrder = -1;
   return m;
 }
 
+const viewFrustum = new THREE.Frustum(), viewPV = new THREE.Matrix4(), viewSphere = new THREE.Sphere();
 const dbM = new THREE.Matrix4(), dbP = new THREE.Vector3(), dbQ = new THREE.Quaternion(), dbS = new THREE.Vector3(), dbC = new THREE.Color();
 const glow = (c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
 const additive = (c, opacity = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
 
 export class Renderer {
   constructor(canvas) {
-    // Post-processing does AA (SMAA) and tone mapping, so the renderer itself does neither.
+    // Post-processing does AA (FXAA) and tone mapping, so the renderer itself does neither.
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: 'high-performance' });
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Shadows re-render at most ~40 Hz (every other frame at 60 fps); map and matrix stay paired, so only
+    // moving casters lag by a frame. Also keeps Realism's normal pre-pass from drawing them a second time.
+    this.r.shadowMap.autoUpdate = false;
+    this.shadowAge = 1;
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0x9ccfff, 60, 170);
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.1, 800);
@@ -134,6 +224,12 @@ export class Renderer {
       const g = await loader.loadAsync(`models/${n}.glb`);
       g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       this.models[n] = g.scene;
+      // Static props: every part under the root (trees keep trunk and leaves apart for the wind sway).
+      if (STATIC_BAKE.has(n)) {
+        const owners = new Set([g.scene]);
+        g.scene.traverse((o) => { if (/^(trunk|leaves)$/.test(o.name)) owners.add(o); });
+        bakeParts(g.scene, owners);
+      }
       onProgress?.(++done / MODELS.length);
     }));
     this.build();
@@ -151,16 +247,22 @@ export class Renderer {
     s.add(sun, sun.target);
     this.sun = sun;
     this.sky = skyDome(0x6fb8ff, 0xcfe8ff);
+    // Drawn after every opaque mesh: the depth test then skips the cloud noise wherever terrain covers
+    // the sky (drawn first, it shaded the whole screen: ~2.9 ms of GPU time per frame on an Iris Xe).
+    this.sky.renderOrder = 1e6;
     s.add(this.sky);
     this.world = new World3D(s, this.models);
 
     // Animated enemy crowds: one instanced rig per kind.
     this.enemyRigs = {};
     for (const [kind, name] of Object.entries(ENEMY_MODELS)) {
-      this.enemyRigs[kind] = new InstancedRig(this.models[name], Number(kind) >= 10 ? 4 : 320, s);
+      this.enemyRigs[kind] = new InstancedRig(this.models[name], Number(kind) >= 8 ? 4 : 320, s);
     }
+    this.crabs = Array.from({ length: 6 }, () => makeCrab(s));
     // Chests and shrines come and go: small pools of cloned models.
-    this.chestPool = Array.from({ length: 24 }, () => this.cloneModel('chest'));
+    this.chestPool = Array.from({ length: 32 }, () => this.cloneModel('chest'));
+    // Loot beams: Perak / Emas / Pelangi chests show a light pillar in their tier colour.
+    this.chestBeam = new Pool(new THREE.CylinderGeometry(0.35, 0.35, 1, 10, 1, true).translate(0, 0.5, 0), additive(0xffffff, 0.45), 32, s);
     this.shrinePool = Array.from({ length: 8 }, (_, i) => {
       const o = this.cloneModel('shrine');
       const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3, 48).rotateX(-Math.PI / 2), additive(0xffffff, 0.5));
@@ -183,21 +285,30 @@ export class Renderer {
     this.shards = new Pool(new THREE.TetrahedronGeometry(0.22), glow(0xa8f4ff), 400, s);
     this.darts = new Pool(new THREE.ConeGeometry(0.09, 0.6, 5).rotateX(Math.PI / 2), glow(0xffd76a), 200, s);
     this.meteors = new Pool(new THREE.IcosahedronGeometry(0.9, 0), new THREE.MeshStandardMaterial({ color: 0x5a2a1a, emissive: 0xff5a1a, emissiveIntensity: 2.2, flatShading: true }), 40, s);
+    // Sentinel lasers: unit boxes stretched along the beam.
+    this.laserWarn = new Pool(new THREE.BoxGeometry(1, 1, 1), additive(0xff2a3a, 0.8), 8, s);
+    this.laserCore = new Pool(new THREE.BoxGeometry(1, 1, 1), additive(0xffffff, 1), 8, s);
+    this.laserGlow = new Pool(new THREE.BoxGeometry(1, 1, 1), additive(0xff3a6a, 0.45), 8, s);
+    // Boss telegraphs: bright red lanes (unit boxes stretched along the attack) and rings.
+    // Normal blending (not additive) so the red stays saturated on sand and snow; tint > 1 feeds bloom.
+    const markMat = new THREE.MeshBasicMaterial({ color: 0xff1010, transparent: true, opacity: 0.62, depthWrite: false });
+    this.markLane = new Pool(new THREE.BoxGeometry(1, 1, 1), markMat, 160, s);
+    this.markRing = new Pool(new THREE.RingGeometry(0.9, 1, 72).rotateX(-Math.PI / 2), markMat, 12, s);
     this.meteorGlow = new Pool(new THREE.IcosahedronGeometry(1, 1), additive(0xff7a2a, 0.3), 40, s);
     // XP orbs: glowing spheres with a soft halo.
     this.gems = new Pool(new THREE.IcosahedronGeometry(0.2, 2), new THREE.MeshStandardMaterial({ color: 0x5ff0ff, emissive: 0x2ad8ff, emissiveIntensity: 2.2, roughness: 0.2 }), 450, s);
     this.gemHalo = new Pool(new THREE.IcosahedronGeometry(0.38, 1), additive(0x3fd8ff, 0.18), 450, s);
-    this.coins = new Pool(new THREE.BoxGeometry(0.42, 0.42, 0.1), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xaa7a00, metalness: 0.8, roughness: 0.3 }), 220, s);
+    this.coins = new Pool(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xaa7a00, metalness: 0.8, roughness: 0.3 }), 220, s);
     // Health on the ground: a green plus.
     const plus = mergeGeometries([new THREE.BoxGeometry(0.62, 0.2, 0.2), new THREE.BoxGeometry(0.2, 0.62, 0.2)]);
     this.hearts = new Pool(plus, new THREE.MeshStandardMaterial({ color: 0x4dff6a, emissive: 0x22e04a, emissiveIntensity: 1.6 }), 60, s);
     this.magnets = new Pool(new THREE.TorusGeometry(0.3, 0.1, 6, 12, Math.PI * 1.4), new THREE.MeshStandardMaterial({ color: 0x9a6bff, emissive: 0x6a3bff, emissiveIntensity: 1.4 }), 10, s);
-    this.blades = new Pool(new THREE.BoxGeometry(1.1, 0.1, 0.3), new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0x4aa8ff, emissiveIntensity: 1.5, metalness: 0.8, roughness: 0.2 }), 128, s);
-    this.auras = new Pool(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2), additive(0xffe14a, 0.45), 4, s);
-    this.auraFill = new Pool(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), additive(0xffe14a, 0.08), 4, s);
-    this.saws = new Pool(new THREE.TorusGeometry(1, 0.12, 4, 12).rotateX(Math.PI / 2), additive(0xffffff, 0.9), 4, s);
+    this.blades = new Pool(new THREE.BoxGeometry(1.1, 0.1, 0.3), new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0x4aa8ff, emissiveIntensity: 1.5, metalness: 0.8, roughness: 0.2 }), 160, s);
+    this.auras = new Pool(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2), additive(0xffe14a, 0.45), 8, s);
+    this.auraFill = new Pool(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), additive(0xffe14a, 0.08), 8, s);
+    this.saws = new Pool(new THREE.TorusGeometry(1, 0.12, 4, 12).rotateX(Math.PI / 2), additive(0xffffff, 0.9), 8, s);
     // Protection bubble while a player is choosing cards.
-    this.bubbles = new Pool(new THREE.IcosahedronGeometry(1.3, 2), additive(0x9fe8ff, 0.12), 4, s);
+    this.bubbles = new Pool(new THREE.IcosahedronGeometry(1.3, 2), additive(0x9fe8ff, 0.12), 8, s);
     // Jolt rigid-body chunks from kills.
     this.debris = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), 160);
     this.debris.castShadow = true;
@@ -242,6 +353,10 @@ export class Renderer {
     this.world.setRealism(this.fx.settings.preset === 'realism');
     if (this.fx.settings.preset === 'realism') this.hemi.intensity = 0.8;
     this.sun.color.setHex(arena ? 0xd6b8ff : 0xfff1d6);
+    const su = this.sky.material.uniforms;
+    su.uSunCol.value.setHex(arena ? 0xd6b8ff : 0xfff1d6);
+    su.uCloud.value = [0.42, 0.28, 0.62, 0][game.map_info()[2] | 0] ?? 0.4;
+    su.uStars.value = arena ? 1 : 0;
     this.vfx.setGround(b.sand, b.cliff);
     return b;
   }
@@ -251,7 +366,7 @@ export class Renderer {
     let p = this.players.get(id);
     if (!p) {
       const model = this.models.player.clone(true);
-      const color = PLAYER_COLORS[id % 4];
+      const color = PLAYER_COLORS[id % PLAYER_COLORS.length];
       model.traverse((m) => {
         if (m.isMesh && m.material.name === 'suit') {
           m.material = m.material.clone();
@@ -267,6 +382,7 @@ export class Renderer {
       }
       this.scene.add(root);
       p = { root, rig: rig(model), anim: new Animator(), air: false, vy: 0, lastY: 0 };
+      bakeParts(model, new Set([model, ...Object.values(p.rig.joints)]));
       this.players.set(id, p);
     }
     return p;
@@ -349,6 +465,7 @@ export class Renderer {
           vfx.explosion(ax, ay + 0.5, az, 3.2, 0xff7a2a);
           if (near(ax, az, 12)) fx.shake(0.3);
           break;
+        case EV.PUNISH: fx.shake(1); this.pillar(ax, ay, az, 0xff1a1a, 3, 6); break;
         case EV.BOSS_SPAWN: fx.shake(0.8); fx.wave(ax, ay, az); this.ring(ax, ay, az, 14, 0xff3355, 0.9, 0.9); this.pillar(ax, ay, az, 0xff3355, 1, 3); break;
         case EV.BOSS_DEAD:
           fx.shake(1); fx.stop(0.12); fx.wave(ax, ay, az);
@@ -364,6 +481,11 @@ export class Renderer {
           this.pillar(ax, ay, az, 0xffd23f, 0.6, 0.8);
           break;
         case EV.SHRINE: this.ring(ax, ay, az, 4, 0xc08cff, 0.6, 0.9); this.pillar(ax, ay, az, 0xc08cff, 0.8); break;
+        case EV.SLOT:
+          vfx.sparks(ax, ay + 1.5, az, 12, 0xff8a3d, 6, [0, 1, 0], 0.6, 0.4);
+          if (ev[i + 4] === ev[i + 5] && ev[i + 5] === ev[i + 6] && ev[i + 4] !== 4) { this.pillar(ax, ay, az, 0xffd23f, 1.2, 2); vfx.embers(ax, ay + 1, az, 40, 0xffd23f, 2, 3); }
+          break;
+        case EV.CURSE: if (ev[i + 4] === 0) this.ring(ax, ay, az, 10, 0x9a5aff, 0.8, 0.9); break;
         case EV.REVIVE: this.ring(ax, ay, az, 2.5, 0x7dff6a, 0.5, 0.9); this.pillar(ax, ay, az, 0x7dff6a, 0.7); break;
         case EV.HURT: if (v === meId) { fx.shake(0.22); fx.hurtFlash(); } break;
         case EV.DOWNED: if (v === meId) fx.shake(0.6); break;
@@ -376,6 +498,8 @@ export class Renderer {
           if (near(ax, az, 14)) fx.shake(0.18);
           break;
         case EV.DODGE: vfx.ground(ax, ay, az, 0.7); break;
+        case EV.LASER: vfx.flash(ax, ay + 1, az, 0xff3a6a, 2, 0.15); vfx.light(ax, ay + 2, az, 0xff3a6a, 120, 30, 0.3); break;
+        case EV.MINIBOSS: this.pillar(ax, ay, az, 0x7fd0ff, 1.2, 2); this.ring(ax, ay, az, 8, 0x7fd0ff, 0.8, 0.9); break;
         case EV.PICKUP: if (v === 2) vfx.embers(ax, ay + 0.2, az, 10, 0x5aff6a, 0.4, 2.5); break;
       }
     }
@@ -426,12 +550,36 @@ export class Renderer {
     for (const [x, y, z] of protect) this.bubbles.add(x, y + 0.9, z, t, 1 + Math.sin(t * 5) * 0.03);
     this.bubbles.end();
 
-    // Enemies: animated instanced rigs.
+    // Enemies: animated instanced rigs. Off-screen ones (last frame's view, with a shadow margin) keep
+    // their animation clock but skip the per-joint matrix work and the draw.
+    viewFrustum.setFromProjectionMatrix(viewPV.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     for (const k in this.enemyRigs) this.enemyRigs[k].begin();
+    for (const c of this.crabs) c.g.visible = false;
+    let crabN = 0;
     const es = view.enemies;
     const seen = new Set();
     for (let i = 0; i < es.length; i += 8) {
       const id = es[i], kind = es[i + 1], x = es[i + 2], y = es[i + 3], z = es[i + 4], yaw = es[i + 5], hp = es[i + 6], fl = es[i + 7];
+      if (kind === 18) {
+        // Crab: boss, mini (elite, half size) or the anti-cheat Guardian (mods bit 64, giant).
+        const c = this.crabs[crabN++];
+        if (!c) continue;
+        seen.add(id);
+        const st = (fl >> 2) & 3, mods = fl >> 4;
+        const size = mods & 64 ? 3 : fl & 1 ? 0.5 : 1;
+        const prev = this.enemyAnim.get(id) ?? { x, z };
+        const moving = Math.hypot(x - prev.x, z - prev.z) > 0.01;
+        this.enemyAnim.set(id, { ...prev, x, z });
+        c.g.visible = true;
+        c.g.position.set(x, y, z);
+        c.g.rotation.y = yaw;
+        c.g.scale.setScalar(size);
+        const open = st === 1 ? 0.7 : st === 2 ? 0.2 : 0.1 + 0.1 * Math.sin(t * 3);
+        c.claws.forEach((cl, k) => { cl.top.rotation.x = -open; cl.arm.rotation.y = (k ? -1 : 1) * (st === 1 ? 0.5 : 0.15); });
+        c.legs.forEach((leg, k) => { leg.rotation.z = leg.userData.sx * (moving || st === 2 ? Math.sin(t * 14 + k * 1.7) * 0.35 : 0); });
+        c.shell.emissive.setRGB(st === 1 ? 0.9 + 0.5 * Math.sin(t * 40) : 0, 0, 0);
+        continue;
+      }
       const r = this.enemyRigs[kind];
       if (!r) continue;
       seen.add(id);
@@ -448,13 +596,20 @@ export class Renderer {
       const pose = a.anim.update(dt, state === 1 ? 'windup' : state === 2 ? (kind === 5 ? 'jump' : 'lunge') : FLYERS.has(kind) ? 'idle' : a.spd > 0.4 ? 'run' : 'idle', Math.min(a.spd, 14));
       if (a.flash > 0) tmpC.setRGB(5, 5, 5);
       else if (boss && state === 1) tmpC.setRGB(2.4 + Math.sin(t * 40), 0.5, 0.5);
-      else if (elite) {
+      else if (GOLEM_TINT[kind] && !slowed) tmpC.setRGB(...GOLEM_TINT[kind][0]);
+      else if (elite && !boss) {
         const af = AFFIXES.find((x) => affix & x.bit);
         tmpC.setRGB(...(af ? af.color : [1.6, 1.3, 0.55]));
-      } else if (slowed) tmpC.setRGB(0.6, 0.9, 1.8);
+      } else if (kind === 8) tmpC.setRGB(0.7 + (state === 1 ? 2 + Math.sin(t * 40) : 0), 1.2, 2.2); // Sentinel: prism blue, flares while charging
+      else if (slowed) tmpC.setRGB(0.6, 0.9, 1.8);
       else tmpC.copy(WHITE);
       const hover = FLYERS.has(kind) ? Math.sin(t * 3 + id) * 0.25 : 0;
-      r.add(x, y + hover, z, yaw, elite ? 1.3 : 1, pose, tmpC, boss && state === 2 ? 0.25 : 0);
+      viewSphere.center.set(x, y + 1, z);
+      viewSphere.radius = boss ? 10 : 6;
+      if (!viewFrustum.intersectsSphere(viewSphere)) continue;
+      // Elite boss kind = mini-boss: half size. Golem family has its own scale.
+      const scale = kind === 8 ? 0.55 : boss ? (GOLEM_TINT[kind]?.[1] ?? 1) * (elite ? 0.5 : 1) : elite ? 1.3 : 1;
+      r.add(x, y + hover, z, yaw, scale, pose, tmpC, boss && state === 2 ? 0.25 : 0);
     }
     for (const k in this.enemyRigs) this.enemyRigs[k].end();
     if (this.enemyAnim.size > seen.size + 64) for (const id of this.enemyAnim.keys()) if (!seen.has(id)) this.enemyAnim.delete(id);
@@ -480,7 +635,8 @@ export class Renderer {
 
     // Hazards.
     this.spits.begin(); this.ringSparks.begin(); this.spikes.begin(); this.flames.begin();
-    this.meteors.begin(); this.meteorGlow.begin();
+    this.meteors.begin(); this.meteorGlow.begin(); this.laserWarn.begin(); this.laserCore.begin(); this.laserGlow.begin();
+    this.markLane.begin(); this.markRing.begin();
     const hz = view.hazards;
     const gh = view.height ?? (() => 0);
     const decals = [];
@@ -527,6 +683,36 @@ export class Renderer {
         // Smoke and embers stay behind in the air as the rock falls.
         if (Math.random() < 30 * dt) this.vfx.smoke(x, y + 1.6, z, 1, C_SMOKE, 0.45, { rise: 0.3, spread: 0.3, life: 1.2, a: 0.6 });
         if (Math.random() < 25 * dt) this.vfx.embers(x, y + 1.2, z, 1, 0xff7a2a, 0.4, 0.5);
+      } else if (kind === 6) {
+        // Enemy mortar: red marker that fills as the shell comes down (y = shell height).
+        const g = gh(x, z), k = 1 - Math.min(1, Math.max(0, (y - g) / 19.8));
+        decals.push([x, z, r, 6 + Math.min(0.99, k)]);
+        this.meteors.add(x, y + 0.9, z, t * 3, 0.6, 0.6, 0.6, WHITE, t * 5);
+        if (Math.random() < 20 * dt) this.vfx.smoke(x, y + 1.2, z, 1, C_SMOKE, 0.3, { rise: 0.3, spread: 0.2, life: 0.8, a: 0.5 });
+      } else if (kind === 7) {
+        // Sentinel laser cross: y = angle, r = warning seconds left (0 = firing). Spans the map.
+        const g = gh(x, z) + 1, a = y, warn = r > 0, th = 0.06 + 0.04 * Math.sin(t * 30);
+        for (const b of [a, a + Math.PI / 2]) {
+          if (warn) this.laserWarn.add(x, g, z, -b, 400, th, th);
+          else { this.laserCore.add(x, g, z, -b, 400, 0.5, 0.5); this.laserGlow.add(x, g, z, -b, 400, 1.9, 1.9); }
+        }
+      } else if (kind === 8) {
+        // Boss telegraph: where the attack will land, bright red and flickering faster as it nears.
+        const lines = markLines(y), g = gh(x, z) + 0.15, f = 0.75 + 0.25 * Math.sin(t * 28);
+        tmpC.setRGB(1.6 * f, 0.05, 0.05);
+        if (lines === 0) {
+          const k = 1 - Math.min(1, -y / 0.9);
+          decals.push([x, z, r, 6 + Math.min(0.99, k)]);
+          this.markRing.add(x, g, z, 0, r, 1, r, tmpC);
+          this.markRing.add(x, g, z, 0, r * (0.15 + 0.85 * k), 1, r * (0.15 + 0.85 * k), tmpC);
+        } else {
+          const a0 = y - 10 * lines, star = lines >= 8, w = lines === 1 ? 2.6 : 0.7;
+          for (let k = 0; k < lines; k++) {
+            const a = star ? a0 + (k / lines) * TAU : a0 + (k - (lines - 1) / 2) * BOSS_FAN_SPREAD;
+            const cx = x + Math.cos(a) * r / 2, cz = z + Math.sin(a) * r / 2;
+            this.markLane.add(cx, gh(cx, cz) + 0.15, cz, -a, r, 0.12, w, tmpC);
+          }
+        }
       } else if (kind === 5) {
         // Poison: a low drifting gas, not glowing balls.
         decals.push([x, z, r, 4]);
@@ -536,7 +722,8 @@ export class Renderer {
     this.vfx.decals(decals, 24);
     this.world.setDecals(decals, t);
     this.spits.end(); this.ringSparks.end(); this.spikes.end(); this.flames.end();
-    this.meteors.end(); this.meteorGlow.end();
+    this.meteors.end(); this.meteorGlow.end(); this.laserWarn.end(); this.laserCore.end(); this.laserGlow.end();
+    this.markLane.end(); this.markRing.end();
 
     // Pickups.
     this.gems.begin(); this.gemHalo.begin(); this.coins.begin(); this.hearts.begin(); this.magnets.begin();
@@ -579,14 +766,20 @@ export class Renderer {
     // Chests and shrines from the HUD state.
     const h = view.height ?? (() => 0);
     let ci = 0;
-    for (const [x, z, free] of hud?.chests ?? []) {
+    this.chestBeam.begin();
+    for (const [x, z, free, tier] of hud?.chests ?? []) {
       const o = this.chestPool[ci++];
       if (!o) break;
       o.visible = true;
       o.position.set(x, h(x, z), z);
       o.rotation.y = Math.atan2(-x, -z);
-      o.scale.setScalar(free ? 1.25 : 1);
+      o.scale.setScalar(free ? 1.25 : 1 + tier * 0.12);
+      if (tier > 0) {
+        if (tier === 3) tmpC.setHSL((t * 0.5) % 1, 1, 0.6); else tmpC.setHex(CHEST_TIERS[tier].hex);
+        this.chestBeam.add(x, h(x, z), z, 0, 0.6 + tier * 0.25, [0, 3, 6, 11][tier], 0.6 + tier * 0.25, tmpC);
+      }
     }
+    this.chestBeam.end();
     for (; ci < this.chestPool.length; ci++) this.chestPool[ci].visible = false;
     let si = 0;
     for (const [kind, x, z, used, charge] of hud?.shrines ?? []) {
@@ -605,6 +798,8 @@ export class Renderer {
 
     // Layered particles (vfx.js).
     this.vfx.setQuality(this.fx.quality);
+    this.world.setGrass(this.fx.settings.grass ? [0, 5000, 10000][this.fx.quality] : 0);
+    this.sky.material.uniforms.uTime.value = t;
     this.vfx.update(dt, h);
 
     let nd = 0;
@@ -614,9 +809,7 @@ export class Renderer {
       this.debris.setMatrixAt(nd, dbM);
       this.debris.setColorAt(nd++, dbC.setHex(color));
     });
-    this.debris.count = nd;
-    this.debris.instanceMatrix.needsUpdate = true;
-    if (this.debris.instanceColor) this.debris.instanceColor.needsUpdate = true;
+    flushInstances(this.debris, nd);
 
     // One-off effects.
     for (let i = this.oneShots.length - 1; i >= 0; i--) {
@@ -652,6 +845,11 @@ export class Renderer {
       this.sun.position.set(sx + 30, me.y + 60, sz + 20);
       this.sun.target.position.set(sx, me.y, sz);
       this.sky.position.set(me.x, 0, me.z);
+    }
+    this.shadowAge += realDt;
+    if (this.shadowAge >= 1 / 40) {
+      this.shadowAge = 0;
+      this.r.shadowMap.needsUpdate = true;
     }
     this.fx.render(realDt);
   }

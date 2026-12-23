@@ -32,7 +32,6 @@ pub mod ev {
     pub const TELEPORT: u8 = 20;
     /// Boss altar became ready (v = boss tier).
     pub const ALTAR: u8 = 21;
-    pub const OVERTIME: u8 = 22;
     /// Lightning from the sky (Thunder Stomp): a = sky, b = ground.
     pub const STRIKE: u8 = 23;
     pub const STAGE_CLEAR: u8 = 24;
@@ -42,6 +41,24 @@ pub mod ev {
     pub const METEOR: u8 = 26;
     /// Active dodge started, v = player id.
     pub const DODGE: u8 = 27;
+    /// Slot shrine spun: a = shrine, b = the three symbols, v = player id.
+    pub const SLOT: u8 = 28;
+    /// Combo tier reached: b.x = combo, b.y = coin multiplier, v = player id.
+    pub const COMBO: u8 = 29;
+    /// Combo ended: b.x = combo, b.y = bonus gold it earned, v = player id.
+    pub const COMBO_END: u8 = 30;
+    /// Skull curse: b.x = 0 started / 1 survived / 2 failed, b.y = gold won, v = player id.
+    pub const CURSE: u8 = 31;
+    /// Sentinel lasers fired: a = origin, b.x = angle.
+    pub const LASER: u8 = 32;
+    /// Mini-boss arrived (v = kind).
+    pub const MINIBOSS: u8 = 33;
+    /// Anti-cheat Guardian falls from the sky (a = landing spot).
+    pub const PUNISH: u8 = 36;
+    /// Swarm rolled: b.x = tier (0 E .. 7 SSR), b.y = enemy kind; it arrives SWARM_REVEAL later.
+    pub const SWARM_ROLL: u8 = 34;
+    /// Swarm wave cleared: b.x = tier, v = gold given to each player.
+    pub const SWARM_CLEAR: u8 = 35;
 }
 
 /// Player flags reported by the client.
@@ -60,6 +77,7 @@ pub const S_CHARGE: u8 = 0;
 pub const S_CHALLENGE: u8 = 1;
 pub const S_GREED: u8 = 2;
 pub const S_FOUNTAIN: u8 = 3;
+pub const S_SLOT: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stats {
@@ -119,9 +137,11 @@ pub struct Weapon {
     pub level: u8,
     pub power: f32,
     pub timer: f32,
+    /// Evolution 0..=MAX_EVO, offered once the weapon is at MAX_WEAPON_LEVEL.
+    pub evo: u8,
 }
 
-/// kind: 0 weapon, 1 tome, 2 fallback (heal + gold), 3 blessing (one-off, no slot). `q` randomizes the bonus (0..255 → 0.85..1.15).
+/// kind: 0 weapon, 1 tome, 2 fallback (heal + gold), 3 blessing (one-off, no slot), 4 evolve a maxed weapon, 5 keep it (+power). `q` randomizes the bonus (0..255 → 0.85..1.15).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
     pub kind: u8,
@@ -141,6 +161,10 @@ impl Card {
 pub struct Offer {
     pub floor: u8,
     pub luck: f32,
+    /// From a paid chest: counts toward pity.
+    pub chest: bool,
+    /// Card count for chest offers (the floor applies to the first card only); 0 = a normal offer.
+    pub cards: u8,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -166,8 +190,12 @@ pub struct Player {
     pub hurt_cd: f32,
     /// Server-side dodge energy (mirrors the client body; decides whether a roll earns i-frames).
     pub energy: f32,
-    /// Remaining protection while choosing cards (refilled whenever no offer is open).
+    /// Remaining immunity from the last level-up / chest offer (see ROLL_PROTECT).
     pub protect: f32,
+    /// Time until another offer can grant immunity.
+    pub protect_cd: f32,
+    /// An offer was open last tick (to spot a new one).
+    pub had_cards: bool,
     pub level: u32,
     pub xp: f32,
     pub gold: u32,
@@ -176,6 +204,16 @@ pub struct Player {
     pub rerolls: u32,
     /// Bumped whenever the server moves the player (spawn, teleport); the client snaps to it.
     pub spawn_seq: u8,
+    /// Paid chests opened since the last Epic+ chest card.
+    pub pity: u8,
+    pub combo: u32,
+    /// Seconds left in the combo window.
+    pub combo_left: f32,
+    /// Bonus gold the current combo has earned.
+    pub combo_gold: u32,
+    /// Skull curse: seconds left, and the gold it pays if survived.
+    pub curse: f32,
+    pub curse_pay: u32,
 }
 
 impl Player {
@@ -184,7 +222,7 @@ impl Player {
     }
     /// Choosing upgrade cards: immune for a few seconds (the game never pauses in multiplayer).
     pub fn protected(&self) -> bool {
-        !self.cards.is_empty() && self.protect > 0.0
+        self.protect > 0.0
     }
     pub fn weapon_slots(&self) -> usize {
         slots(&WEAPON_SLOTS, self.level)
@@ -197,6 +235,9 @@ impl Player {
     }
     pub fn weapon_level(&self, kind: u8) -> u8 {
         self.weapons.iter().find(|w| w.kind == kind).map_or(0, |w| w.level)
+    }
+    pub fn combo_mult(&self) -> f32 {
+        COMBO_TIERS.iter().rev().find(|t| self.combo >= t.0).map_or(1.0, |t| t.1)
     }
 }
 
@@ -222,6 +263,19 @@ pub struct Enemy {
     pub dir: V3,
     /// Height above ground (leaps, hovering).
     pub lift: f32,
+    /// Boss variation bits (MOD_*).
+    pub mods: u8,
+    /// Berlapis shield HP, absorbed before hp.
+    pub shield: f32,
+    /// Spare timer for boss variations (storm mortars).
+    pub timer3: f32,
+}
+
+impl Enemy {
+    /// The arena boss itself: a boss kind that is not an elite (elite bosses are mini-bosses).
+    pub fn is_arena_boss(&self) -> bool {
+        is_boss(self.kind) && !self.elite
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -263,6 +317,8 @@ pub struct Pickup {
 pub struct Chest {
     pub pos: V3,
     pub free: bool,
+    /// Index into CHEST_TIERS.
+    pub tier: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -273,6 +329,9 @@ pub struct Shrine {
     pub used: bool,
     /// Challenge shrine: enemy ids still alive in its wave.
     pub wave: Vec<u16>,
+    /// Slot shrine: spins used, and the world time it can spin again.
+    pub spins: u8,
+    pub ready_at: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -366,25 +425,34 @@ pub struct World {
     pub kills: u32,
     pub bosses_killed: u32,
     pub boss_warn: f32,
-    /// Altar charge (seconds everyone stood on it).
+    /// Seconds into the boss-call countdown (teleport at BOSS_TELEPORT_DELAY).
     pub altar: f32,
-    /// Seconds the altar has been ready but unused.
-    pub altar_wait: f32,
     /// Difficulty bonus from greed shrines this stage.
     pub greed: f32,
     /// Counting down to the next stage after the boss died.
     pub exit_timer: f32,
+    /// Seconds the exit countdown has waited for unopened boss chests.
+    pub exit_hold: f32,
+    /// This room's boss interval (stage seconds before the boss call).
+    pub boss_after: f32,
+    /// Index into DIFFICULTIES.
+    pub diff: u8,
+    /// Rolled swarm waiting for its reveal: (seconds left, tier, kind, centre).
+    pub swarm_pending: Option<(f32, u8, u8, V3)>,
+    /// Living members of the current swarm wave, and its tier.
+    pub swarm_wave: Vec<u16>,
+    pub swarm_tier: u8,
     pub events: Vec<Event>,
     /// Solo/offline: freeze the world while a card choice is open.
     pub pause_on_cards: bool,
+    /// Anti-cheat: the Guardian crab is out. Clocks stop, no revive, no spawns.
+    pub punished: bool,
     pub(crate) chest_timer: f32,
     pub(crate) heal_timer: f32,
-    pub(crate) pulse_timer: f32,
     /// Seconds since the boss appeared.
     pub boss_time: f32,
     pub(crate) spawn_acc: f32,
-    pub(crate) swarm_timer: f32,
-    pub(crate) overtime_announced: bool,
+    pub swarm_timer: f32,
     next_id: u16,
     pub(crate) rng: Rng,
     pub(crate) grid: Grid,
@@ -462,18 +530,22 @@ impl World {
             bosses_killed: 0,
             boss_warn: 0.0,
             altar: 0.0,
-            altar_wait: 0.0,
             greed: 0.0,
             exit_timer: 0.0,
+            exit_hold: 0.0,
+            boss_after: BOSS_AFTER,
+            diff: DIFF_DEFAULT,
+            swarm_pending: None,
+            swarm_wave: Vec::new(),
+            swarm_tier: 0,
             events: Vec::new(),
             pause_on_cards: false,
+            punished: false,
             chest_timer: 0.0,
             heal_timer: 0.0,
-            pulse_timer: 0.0,
             boss_time: 0.0,
             spawn_acc: 0.0,
             swarm_timer: 0.0,
-            overtime_announced: false,
             next_id: 1,
             rng,
             grid: Grid::new(),
@@ -488,7 +560,16 @@ impl World {
     }
 
     pub fn boss(&self) -> Option<&Enemy> {
-        self.enemies.iter().find(|e| is_boss(e.kind))
+        self.enemies.iter().find(|e| e.is_arena_boss() && e.hp > 0.0)
+    }
+
+    /// What `pid` pays for this chest: base cost × tier price, free for reward chests.
+    pub fn chest_price(&self, pid: usize, c: &Chest) -> u32 {
+        if c.free {
+            0
+        } else {
+            (self.chest_cost(pid) as f32 * CHEST_TIERS[c.tier.min(3) as usize].1).round() as u32
+        }
     }
 
     pub fn chest_cost(&self, pid: usize) -> u32 {
@@ -508,19 +589,9 @@ impl World {
         }
     }
 
-    /// Player level that unlocks bosses (see BOSS_LEVEL_RULE).
-    pub fn boss_rule_level(&self) -> u32 {
-        let lv = self.players.iter().filter(|p| p.active).map(|p| p.level);
-        match BOSS_LEVEL_RULE {
-            1 => self.avg_level() as u32,
-            2 => lv.min().unwrap_or(1),
-            _ => lv.max().unwrap_or(1),
-        }
-    }
-
-    /// Level the team needs for the next boss.
-    pub fn next_boss_level(&self) -> u32 {
-        BOSS_LEVEL_STEP * (self.bosses_killed + 1)
+    /// Seconds until the boss call starts this stage (0 once it has).
+    pub fn boss_in(&self) -> f32 {
+        (self.boss_after - self.stage_time).max(0.0)
     }
 
     /// 0..1 boss enrage.
@@ -528,29 +599,24 @@ impl World {
         ((self.boss_time - BOSS_ENRAGE_AFTER) / BOSS_ENRAGE_RAMP).clamp(0.0, 1.0)
     }
 
+    /// The boss call is on: everyone teleports when the countdown ends.
     pub fn altar_ready(&self) -> bool {
-        self.phase == PHASE_FIELD && self.boss_rule_level() >= self.next_boss_level()
-    }
-
-    /// Overtime strength (0 until the altar has been ignored for OVERTIME_AFTER).
-    pub fn overtime(&self) -> f32 {
-        ((self.altar_wait - OVERTIME_AFTER) / 60.0).max(0.0) * OVERTIME_PER_MIN
+        self.phase == PHASE_FIELD && self.stage_time >= self.boss_after
     }
 
     /// Unclamped difficulty coefficient (RoR2-style).
     pub fn coeff(&self) -> f32 {
         let n = self.active_count().max(1) as f32;
         let pf = 1.0 + PLAYER_FACTOR * (n - 1.0);
-        (pf + self.stage_time / 60.0 * TIME_FACTOR * n.powf(0.2))
+        (pf + self.time / 60.0 * self.difficulty().per_min * n.powf(0.2))
             * STAGE_FACTOR.powi(self.stage as i32)
-            * (1.0 + self.overtime())
             * (1.0 + self.greed)
     }
 
     /// Enemy strength multiplier: coefficient capped by team power and stage.
     pub fn mult(&self) -> f32 {
         let cap = CAP_BASE + CAP_PER_LEVEL * self.avg_level() + CAP_PER_STAGE * self.stage as f32;
-        self.coeff().min(cap * (1.0 + self.overtime().min(OVERTIME_CAP_BONUS)))
+        self.coeff().max(cap * self.difficulty().floor).min(cap)
     }
 
     /// Returns the player slot, or None when full.
@@ -581,7 +647,7 @@ impl World {
             prev_pos: pos,
             hp: BASE_HP,
             energy: ENERGY_MAX,
-            protect: ROLL_PROTECT,
+            protect: 0.0,
             level: 1,
             spawn_seq: seq,
             weapons: vec![Weapon {
@@ -589,6 +655,7 @@ impl World {
                 level: 1,
                 power: 1.0,
                 timer: 0.5,
+                evo: 0,
             }],
             ..Player::default()
         };
@@ -600,6 +667,21 @@ impl World {
             p.cards.clear();
             p.queue.clear();
         }
+    }
+
+    /// Start a run (or a fresh one after game over) with the room's boss interval in seconds.
+    /// Pressing start mid-run changes nothing.
+    pub fn start_with(&mut self, boss_after: f32, diff: u8) {
+        let fresh = !self.started || self.over;
+        self.start();
+        if fresh {
+            self.boss_after = boss_after.clamp(BOSS_AFTER_RANGE.0, BOSS_AFTER_RANGE.1);
+            self.diff = diff.min(DIFFICULTIES.len() as u8 - 1);
+        }
+    }
+
+    pub fn difficulty(&self) -> Difficulty {
+        DIFFICULTIES[self.diff.min(DIFFICULTIES.len() as u8 - 1) as usize]
     }
 
     pub fn start(&mut self) {
@@ -697,18 +779,35 @@ impl World {
         let pos = p.pos;
         let near = |q: V3| q.dist_flat(pos) < INTERACT_RANGE && (q.y - pos.y).abs() < 3.0;
         if let Some(ci) = self.chests.iter().position(|c| near(c.pos)) {
-            let cost = if self.chests[ci].free { 0 } else { self.chest_cost(pid) };
+            let cost = self.chest_price(pid, &self.chests[ci]);
             let p = &mut self.players[pid];
             if p.gold < cost {
                 return;
             }
             p.gold -= cost;
-            if !self.chests[ci].free {
+            let (free, tier) = (self.chests[ci].free, self.chests[ci].tier);
+            let (_, _, tier_floor, tier_luck) = CHEST_TIERS[tier.min(3) as usize];
+            // Free reward chests are always Epic+; paid chests count toward pity and can hit the jackpot.
+            let mut floor = if free { tier_floor.max(2) } else { tier_floor };
+            let jackpot = !free && self.rng.f() < CHEST_JACKPOT;
+            let p = &mut self.players[pid];
+            if !free {
                 p.chests_opened += 1;
+                p.pity = p.pity.saturating_add(1);
+                if p.pity >= CHEST_PITY {
+                    floor = floor.max(2);
+                }
             }
-            p.queue.push(Offer { floor: 0, luck: 0.6 });
+            if jackpot {
+                floor = 3;
+                p.gold += cost * CHEST_JACKPOT_GOLD;
+            }
+            let mut r = self.rng.below(CHEST_CARDS.iter().sum::<u32>() as usize) as u32;
+            let cards = 1 + CHEST_CARDS.iter().position(|&w| r < w || { r -= w; false }).unwrap_or(0) as u8;
+            let p = &mut self.players[pid];
+            p.queue.push(Offer { floor, luck: tier_luck, chest: !free, cards });
             let c = self.chests.swap_remove(ci);
-            self.ev(ev::CHEST, c.pos, V3::ZERO, pid as u16);
+            self.ev(ev::CHEST, c.pos, v3(jackpot as u8 as f32, floor as f32, tier as f32), pid as u16);
             self.roll_pending();
             return;
         }
@@ -719,6 +818,10 @@ impl World {
         else {
             return;
         };
+        if self.shrines[si].kind == S_SLOT {
+            self.spin_slot(pid, si);
+            return;
+        }
         let at = self.shrines[si].pos;
         self.shrines[si].used = true;
         match self.shrines[si].kind {
@@ -752,6 +855,72 @@ impl World {
         }
     }
 
+    /// Slot shrine: pay, spin three reels, pay out on two or three of a kind.
+    fn spin_slot(&mut self, pid: usize, si: usize) {
+        let cost = ((self.chest_cost(pid) as f32 * SLOT_COST).round() as u32).max(1);
+        let (at, ready_at) = (self.shrines[si].pos, self.shrines[si].ready_at);
+        let p = &self.players[pid];
+        if self.time < ready_at || p.gold < cost || p.curse > 0.0 {
+            return;
+        }
+        let total: u32 = SLOT_WEIGHTS.iter().sum();
+        let reels = [(); 3].map(|_| {
+            let mut r = self.rng.below(total as usize) as u32;
+            SLOT_WEIGHTS.iter().position(|&w| r < w || { r -= w; false }).unwrap_or(0) as u8
+        });
+        let s = &mut self.shrines[si];
+        s.spins += 1;
+        s.ready_at = self.time + SLOT_COOLDOWN;
+        s.used = s.spins >= SLOT_SPINS;
+        let [a, b, c] = reels;
+        let (sym, n) = if a == b && b == c {
+            (a, 3)
+        } else if a == b || a == c {
+            (a, 2)
+        } else if b == c {
+            (b, 2)
+        } else {
+            (0, 0)
+        };
+        let gold = |k: f32| (cost as f32 * k).round() as u32;
+        let p = &mut self.players[pid];
+        p.gold -= cost;
+        let mut curse = false;
+        match (sym, n) {
+            (0, 3) => p.gold += gold(SLOT_PAY_COIN3),
+            (0, 2) => p.gold += gold(SLOT_PAY_COIN2),
+            (1, 3) => p.hp = p.stats.max_hp,
+            (1, 2) => p.hp = (p.hp + p.stats.max_hp * 0.3).min(p.stats.max_hp),
+            (2, 3) => p.xp += xp_needed(p.level),
+            (2, 2) => p.xp += xp_needed(p.level) * 0.25,
+            (3, 3) => p.queue.push(Offer { floor: 1, luck: 0.6, chest: false, cards: 0 }),
+            (3, 2) => p.queue.push(Offer { floor: 0, luck: 0.0, chest: false, cards: 0 }),
+            (4, 3) => {
+                p.curse = CURSE_TIME;
+                p.curse_pay = gold(CURSE_PAY);
+                curse = true;
+            }
+            (5, 3) => {
+                p.gold += gold(SLOT_PAY_SEVEN3);
+                p.queue.push(Offer { floor: 3, luck: 0.6, chest: false, cards: 0 });
+            }
+            (5, 2) => p.gold += gold(SLOT_PAY_SEVEN2),
+            _ => {}
+        }
+        let pos = p.pos;
+        self.ev(ev::SLOT, at, v3(a as f32, b as f32, c as f32), pid as u16);
+        if curse {
+            let n = 4 + self.active_count();
+            for k in 0..n {
+                let ang = k as f32 / n as f32 * std::f32::consts::TAU;
+                let kind = [GRUNT, BRUTE, LEAPER, SHIELD][k % 4];
+                self.spawn_enemy(kind, pos + v3(ang.cos() * 10.0, 0.0, ang.sin() * 10.0), true);
+            }
+            self.ev(ev::CURSE, pos, V3::ZERO, pid as u16);
+        }
+        self.roll_pending();
+    }
+
     /// Hard landing reported by the client: area damage scaled by impact speed.
     pub fn slam(&mut self, pid: usize, impact: f32) {
         let Some(p) = self.players.get(pid) else {
@@ -783,11 +952,13 @@ impl World {
         if self.pause_on_cards && self.players.iter().any(|p| p.active && !p.cards.is_empty()) {
             return;
         }
-        self.time += dt;
-        if self.phase == PHASE_FIELD {
+        if !self.punished {
+            self.time += dt;
+        }
+        if self.phase == PHASE_FIELD && !self.punished {
             self.stage_time += dt;
         }
-        self.score += SCORE_PER_SECOND * dt as f64;
+        self.score += SCORE_PER_SECOND * dt as f64 * self.difficulty().score as f64;
         self.grid.build(&self.enemies);
         let goals: Vec<Option<V3>> = self.players.iter().map(|p| p.alive().then_some(p.pos)).collect();
         self.nav.update(&goals, dt);
@@ -798,8 +969,10 @@ impl World {
         self.update_hazards(dt);
         self.update_pickups(dt);
         self.update_sites(dt);
-        self.director(dt);
-        self.update_stage(dt);
+        if !self.punished {
+            self.director(dt);
+            self.update_stage(dt);
+        }
         self.levels();
         self.cleanup();
         if self.active_count() > 0 && self.players.iter().all(|p| !p.active || p.downed) {
@@ -828,6 +1001,7 @@ impl World {
 
     fn update_players(&mut self, dt: f32) {
         let alive: Vec<V3> = self.players.iter().filter(|p| p.alive()).map(|p| p.pos).collect();
+        let revive = self.difficulty().revive && !self.punished;
         let mut revived = Vec::new();
         for (i, p) in self.players.iter_mut().enumerate() {
             if !p.active {
@@ -836,7 +1010,7 @@ impl World {
             p.speed = p.pos.dist_flat(p.prev_pos) / dt.max(1e-3);
             p.prev_pos = p.pos;
             if p.downed {
-                let helped = alive.iter().any(|a| a.dist_flat(p.pos) < REVIVE_RANGE);
+                let helped = revive && alive.iter().any(|a| a.dist_flat(p.pos) < REVIVE_RANGE);
                 p.revive = if helped {
                     p.revive + dt
                 } else {
@@ -852,11 +1026,46 @@ impl World {
                 p.hurt_cd = (p.hurt_cd - dt).max(0.0);
                 p.hp = (p.hp + p.stats.regen * dt).min(p.stats.max_hp);
                 p.energy = (p.energy + ENERGY_REGEN * (1.0 + p.stats.dodge) * dt).min(ENERGY_MAX);
-                p.protect = if p.cards.is_empty() { ROLL_PROTECT } else { (p.protect - dt).max(0.0) };
+                p.protect = (p.protect - dt).max(0.0);
+                p.protect_cd = (p.protect_cd - dt).max(0.0);
+                let opened = !p.cards.is_empty() && !p.had_cards;
+                p.had_cards = !p.cards.is_empty();
+                if opened && p.protect_cd <= 0.0 {
+                    p.protect = ROLL_PROTECT;
+                    p.protect_cd = PROTECT_COOLDOWN;
+                }
             }
         }
         for (i, pos) in revived {
             self.ev(ev::REVIVE, pos, V3::ZERO, i as u16);
+        }
+        for i in 0..self.players.len() {
+            let p = &mut self.players[i];
+            if p.combo > 0 {
+                p.combo_left -= dt;
+                if p.combo_left <= 0.0 {
+                    let (n, g, pos) = (p.combo, p.combo_gold, p.pos);
+                    p.combo = 0;
+                    p.combo_gold = 0;
+                    self.ev(ev::COMBO_END, pos, v3(n as f32, g as f32, 0.0), i as u16);
+                }
+            }
+            let p = &mut self.players[i];
+            if p.curse > 0.0 {
+                let pos = p.pos;
+                if p.downed || !p.active {
+                    p.curse = 0.0;
+                    self.ev(ev::CURSE, pos, v3(2.0, 0.0, 0.0), i as u16);
+                } else {
+                    p.curse -= dt;
+                    if p.curse <= 0.0 {
+                        p.curse = 0.0;
+                        p.gold += p.curse_pay;
+                        let pay = p.curse_pay as f32;
+                        self.ev(ev::CURSE, pos, v3(1.0, pay, 0.0), i as u16);
+                    }
+                }
+            }
         }
     }
 
@@ -933,7 +1142,12 @@ impl World {
             let p = &mut self.players[pid];
             match k.kind {
                 K_XP => p.xp += k.value * p.stats.xp,
-                K_COIN => p.gold += (k.value * p.stats.gold).round().max(1.0) as u32,
+                K_COIN => {
+                    let base = (k.value * p.stats.gold).round().max(1.0);
+                    let got = (base * p.combo_mult()).round() as u32;
+                    p.combo_gold += got - base as u32;
+                    p.gold += got;
+                }
                 K_HEAL => p.hp = (p.hp + k.value).min(p.stats.max_hp),
                 K_MAGNET => {
                     for g in self.pickups.iter_mut().filter(|g| g.kind == K_XP) {
@@ -998,7 +1212,7 @@ impl World {
             }
         }
         for at in cleared {
-            self.chests.push(Chest { pos: at + v3(0.0, 0.0, 2.0), free: true });
+            self.chests.push(Chest { pos: at + v3(0.0, 0.0, 2.0), free: true, tier: 1 });
             self.ev(ev::CHALLENGE, at, V3::ZERO, 0);
         }
         // Chests respawn somewhere else while below the target count.
@@ -1036,7 +1250,10 @@ impl World {
             if self.players.iter().filter(|q| q.active).all(|q| q.pos.dist_flat(p) > 15.0)
                 && self.chests.iter().all(|c| c.pos.dist_flat(p) > 20.0)
             {
-                self.chests.push(Chest { pos: p, free: false });
+                let total: u32 = CHEST_TIERS.iter().map(|t| t.0).sum();
+                let mut r = self.rng.below(total as usize) as u32;
+                let tier = CHEST_TIERS.iter().position(|t| r < t.0 || { r -= t.0; false }).unwrap_or(0) as u8;
+                self.chests.push(Chest { pos: p, free: false, tier });
                 return;
             }
         }
@@ -1055,7 +1272,9 @@ impl World {
         for _ in 0..FIELD_HEALS {
             self.place_heal();
         }
-        for kind in [S_CHARGE, S_CHARGE, S_CHALLENGE, S_GREED, S_FOUNTAIN, S_FOUNTAIN] {
+        let slots = 1 + (self.rng.f() < 0.5) as usize;
+        let kinds = [S_CHARGE, S_CHARGE, S_CHALLENGE, S_GREED, S_FOUNTAIN, S_FOUNTAIN, S_SLOT, S_SLOT];
+        for &kind in &kinds[..6 + slots] {
             let pos = self.map.random_spot(&mut self.rng, 25.0, self.map.radius - 10.0);
             self.shrines.push(Shrine {
                 kind,
@@ -1063,6 +1282,8 @@ impl World {
                 charge: 0.0,
                 used: false,
                 wave: Vec::new(),
+                spins: 0,
+                ready_at: 0.0,
             });
         }
         self.chest_timer = self.rng.range(CHEST_RESPAWN.0, CHEST_RESPAWN.1);
@@ -1074,6 +1295,9 @@ impl World {
         self.map = map;
         self.map_seq = self.map_seq.wrapping_add(1);
         self.enemies.clear();
+        // A wave cut short by a map change is not "cleared".
+        self.swarm_pending = None;
+        self.swarm_wave.clear();
         self.projs.clear();
         self.hazards.clear();
         self.pickups.clear();
@@ -1094,37 +1318,36 @@ impl World {
     }
 
     fn update_stage(&mut self, dt: f32) {
+        // Mini-boss halfway through the boss clock, near a random living player.
+        let mid = self.boss_after * SENTINEL_AT;
+        if self.phase == PHASE_FIELD && self.stage_time >= mid && self.stage_time - dt < mid {
+            let alive: Vec<V3> = self.players.iter().filter(|p| p.alive()).map(|p| p.pos).collect();
+            if !alive.is_empty() {
+                let around = alive[self.rng.below(alive.len())];
+                for _ in 0..8 {
+                    let a = self.rng.range(0.0, std::f32::consts::TAU);
+                    if let Some(id) = self.spawn_enemy(SENTINEL, around + v3(a.cos() * 18.0, 0.0, a.sin() * 18.0), false) {
+                        let at = self.enemies.iter().find(|e| e.id == id).map_or(around, |e| e.pos);
+                        self.ev(ev::MINIBOSS, at, V3::ZERO, SENTINEL as u16);
+                        break;
+                    }
+                }
+            }
+        }
         if self.phase == PHASE_FIELD {
             if !self.altar_ready() {
-                self.altar_wait = 0.0;
+                self.altar = 0.0;
                 return;
             }
-            if self.altar_wait == 0.0 {
+            if self.altar == 0.0 {
                 self.ev(ev::ALTAR, V3::ZERO, V3::ZERO, (self.bosses_killed + 1) as u16);
             }
-            self.altar_wait += dt;
-            if self.overtime() > 0.0 && !self.overtime_announced {
-                self.overtime_announced = true;
-                self.ev(ev::OVERTIME, V3::ZERO, V3::ZERO, 0);
-            }
-            let top = self.map.height(0.0, 0.0) + 4.0;
-            let on = |p: &Player| p.alive() && p.pos.len_flat() < map::ALTAR_RADIUS && p.pos.y < top;
-            let all_in = self.players.iter().any(on) && self.players.iter().filter(|p| p.alive()).all(on);
-            if self.players.iter().any(on) {
-                self.altar_pulse(dt);
-            }
-            self.altar = if all_in {
-                self.altar + dt
-            } else {
-                (self.altar - dt * 0.5).max(0.0)
-            };
-            if self.altar >= ALTAR_CHARGE {
+            self.altar += dt;
+            if self.altar >= BOSS_TELEPORT_DELAY {
                 let seed = self.rng.next_u32();
                 self.switch_map(Map::new(seed, map::ARENA), 30.0);
                 self.phase = PHASE_ARENA;
                 self.boss_time = 0.0;
-                self.altar_wait = 0.0;
-                self.overtime_announced = false;
                 let kind = BOSSES[self.bosses_killed as usize % BOSSES.len()];
                 self.boss_warn = BOSS_WARN_TIME;
                 self.ev(ev::BOSS_WARN, V3::ZERO, V3::ZERO, kind as u16);
@@ -1132,31 +1355,16 @@ impl World {
         } else if self.exit_timer <= 0.0 && self.boss().is_some() {
             self.boss_time += dt;
         } else if self.exit_timer > 0.0 {
+            // Boss chests still closed: hold the countdown (capped) so nobody loses their reward.
+            if self.chests.iter().any(|c| c.free) && self.exit_hold < BOSS_CHEST_WAIT {
+                self.exit_hold += dt;
+                return;
+            }
             self.exit_timer -= dt;
             if self.exit_timer <= 0.0 {
                 self.next_stage();
             }
         }
-    }
-
-    /// Ward around a ready altar so the team can charge it without being swarmed.
-    fn altar_pulse(&mut self, dt: f32) {
-        self.pulse_timer -= dt;
-        if self.pulse_timer > 0.0 {
-            return;
-        }
-        self.pulse_timer = ALTAR_PULSE_EVERY;
-        let c = self.map.ground(0.0, 0.0);
-        for e in self.enemies.iter_mut() {
-            let d = e.pos - c;
-            let l = d.len_flat();
-            if l < ALTAR_PULSE_RADIUS && !crate::content::is_boss(e.kind) {
-                e.vel += d.flat().norm() * ALTAR_PULSE_KNOCK;
-                e.hp -= e.max_hp * ALTAR_PULSE_DMG;
-                e.slow = 1.0;
-            }
-        }
-        self.ev(ev::NOVA, c, V3::ZERO, (ALTAR_PULSE_RADIUS * 10.0) as u16);
     }
 
     fn next_stage(&mut self) {
@@ -1168,10 +1376,11 @@ impl World {
         self.stage_time = 0.0;
         self.greed = 0.0;
         self.swarm_timer = 0.0;
-        self.score += SCORE_PER_STAGE * self.stage as f64;
+        self.score += SCORE_PER_STAGE * self.stage as f64 * self.difficulty().score as f64;
+        let revive = self.difficulty().revive;
         for p in self.players.iter_mut().filter(|p| p.active) {
             p.rerolls = 0;
-            if p.downed {
+            if p.downed && revive {
                 p.downed = false;
                 p.revive = 0.0;
                 p.hp = p.stats.max_hp * 0.5;
@@ -1185,7 +1394,7 @@ impl World {
     pub(crate) fn boss_defeated(&mut self, pos: V3, kind: u8) {
         let tier = self.bosses_killed + 1;
         self.bosses_killed += 1;
-        self.score += SCORE_PER_BOSS_TIER * tier as f64;
+        self.score += SCORE_PER_BOSS_TIER * tier as f64 * self.difficulty().score as f64;
         let n = self.active_count().max(1);
         for k in 0..20 * n {
             let a = k as f32 * 0.7;
@@ -1196,13 +1405,20 @@ impl World {
             self.drop_pickup(K_COIN, pos, 8.0 * tier as f32);
         }
         for p in self.players.iter_mut().filter(|p| p.active) {
-            p.queue.push(Offer { floor: 2, luck: 0.5 });
+            p.queue.push(Offer { floor: 2, luck: 0.5, chest: false, cards: 0 });
         }
         // Minions die with their master.
         for e in self.enemies.iter_mut() {
             e.hp = 0.0;
         }
+        // One free reward chest per player, in a ring where the boss fell.
+        for k in 0..n {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU;
+            let at = self.map.ground(pos.x + a.cos() * 3.0, pos.z + a.sin() * 3.0);
+            self.chests.push(Chest { pos: at, free: true, tier: 2 });
+        }
         self.exit_timer = STAGE_EXIT_DELAY;
+        self.exit_hold = 0.0;
         self.ev(ev::BOSS_DEAD, pos, V3::ZERO, kind as u16);
     }
 
@@ -1225,7 +1441,7 @@ impl World {
                 }
                 p.xp -= need;
                 p.level += 1;
-                p.queue.push(Offer { floor: 0, luck: 0.0 });
+                p.queue.push(Offer { floor: 0, luck: 0.0, chest: false, cards: 0 });
                 let (lv, pos) = (p.level, p.pos);
                 self.ev(ev::LEVEL, pos, V3::ZERO, (pid as u16) << 12 | lv.min(4095) as u16);
             }
@@ -1253,6 +1469,7 @@ impl World {
         for k in 0..WEAPON_COUNT {
             match p.weapons.iter().find(|w| w.kind == k) {
                 Some(w) if w.level < wcap => pool.push((0, k)),
+                Some(w) if w.level >= MAX_WEAPON_LEVEL && w.evo < MAX_EVO => pool.push((4, k)),
                 None if p.weapons.len() < p.weapon_slots() => pool.push((0, k)),
                 _ => {}
             }
@@ -1265,7 +1482,7 @@ impl World {
             }
         }
         let luck = p.stats.luck + offer.luck;
-        let choices = CARD_CHOICES + (luck >= 1.0) as usize;
+        let choices = if offer.cards > 0 { offer.cards as usize } else { CARD_CHOICES + (luck >= 1.0) as usize };
         for i in (1..pool.len()).rev() {
             let j = self.rng.below(i + 1);
             pool.swap(i, j);
@@ -1273,18 +1490,24 @@ impl World {
         let mut cards: Vec<Card> = pool
             .into_iter()
             .take(choices)
-            .map(|(kind, id)| Card {
+            .enumerate()
+            .map(|(i, (kind, id))| Card {
                 kind,
                 id,
-                rarity: rarity_roll(&mut self.rng, luck, offer.floor),
+                // Chest offers: the tier/pity/jackpot floor is for one card; the rest roll as usual.
+                rarity: rarity_roll(&mut self.rng, luck, if offer.cards > 0 && i > 0 { 0 } else { offer.floor }),
                 q: self.rng.below(256) as u8,
             })
             .collect();
-        // Sometimes one choice is a blessing (one-off bonus, uses no slot) for variety.
-        if !cards.is_empty() && self.rng.f() < BLESSING_CHANCE {
+        // Sometimes one choice is a blessing (one-off bonus, uses no slot) for variety; never the floored card.
+        if cards.len() > (offer.cards > 0) as usize && self.rng.f() < BLESSING_CHANCE {
             let last = cards.len() - 1;
             cards[last].kind = 3;
             cards[last].id = self.rng.below(BLESSING_COUNT as usize) as u8;
+        }
+        // An evolution always comes with its "keep" twin, so the player picks the path.
+        if let Some(e) = cards.iter().find(|c| c.kind == 4).copied() {
+            cards.push(Card { kind: 5, ..e });
         }
         if cards.is_empty() {
             cards.push(Card {
@@ -1293,6 +1516,9 @@ impl World {
                 rarity: offer.floor,
                 q: 128,
             });
+        }
+        if offer.chest && cards.iter().any(|c| c.rarity >= 2) {
+            self.players[pid].pity = 0;
         }
         cards
     }
@@ -1314,8 +1540,19 @@ impl World {
                         level: 1,
                         power: 1.0 + 0.15 * c.rarity as f32,
                         timer: 0.3,
+                        evo: 0,
                     }),
                     None => {}
+                }
+            }
+            4 => {
+                if let Some(w) = p.weapons.iter_mut().find(|w| w.kind == c.id) {
+                    w.evo = (w.evo + 1).min(MAX_EVO);
+                }
+            }
+            5 => {
+                if let Some(w) = p.weapons.iter_mut().find(|w| w.kind == c.id) {
+                    w.power *= 1.0 + 0.1 * m;
                 }
             }
             1 => {

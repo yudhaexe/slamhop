@@ -21,15 +21,38 @@ pub const WISP: u8 = 6;
 /// Takes much less damage from the front.
 pub const SHIELD: u8 = 7;
 pub const NORMAL_KINDS: u8 = 8;
+/// Mini-boss: fires four map-wide lasers after a telegraph. Not a boss (does not end the arena).
+pub const SENTINEL: u8 = 8;
 pub const GOLEM: u8 = 10;
 pub const QUEEN: u8 = 11;
 pub const WARDEN: u8 = 12;
 /// Roots erupt under players, summons grunts.
 pub const TREANT: u8 = 13;
-pub const BOSSES: [u8; 4] = [GOLEM, QUEEN, WARDEN, TREANT];
+/// Golem family (v4): lobs mortars and erupts at half HP.
+pub const MAGMA: u8 = 14;
+/// Shatters crystal novas in every direction.
+pub const CRYSTAL: u8 = 15;
+/// Charges and leaves double shockwaves.
+pub const COLOSSUS: u8 = 16;
+/// Bone spears, raises skeletons, gets back up once.
+pub const BONE: u8 = 17;
+/// Claw lanes, bubble mortars, wave rings, spray fans. Also the anti-cheat Guardian (MOD_PUNISH).
+pub const CRAB: u8 = 18;
+/// Arena order: a golem between each of the originals, the crab last.
+pub const BOSSES: [u8; 9] = [GOLEM, MAGMA, QUEEN, CRYSTAL, WARDEN, COLOSSUS, TREANT, BONE, CRAB];
+/// Boss variations: one rolled per arena boss (Enemy::mods). REVIVED is internal (Bone Golem).
+pub const MOD_FURY: u8 = 1;
+pub const MOD_TWIN: u8 = 2;
+pub const MOD_SHIELD: u8 = 4;
+pub const MOD_STORM: u8 = 8;
+pub const MOD_REVIVED: u8 = 128;
+/// Anti-cheat Guardian crab: endless HP, every hit kills, giant.
+pub const MOD_PUNISH: u8 = 64;
+/// Guardian size against a normal crab (visual and contact reach).
+pub const PUNISH_SCALE: f32 = 3.0;
 
 pub fn enemy(kind: u8) -> &'static EnemyDef {
-    const T: [EnemyDef; 12] = [
+    const T: [EnemyDef; 18] = [
         EnemyDef {
             hp: 14.0,
             speed: 3.4,
@@ -126,11 +149,31 @@ pub fn enemy(kind: u8) -> &'static EnemyDef {
             xp: 0.0,
             score: 0.0,
         },
+        // MAGMA
+        EnemyDef { hp: 820.0, speed: 2.6, dmg: 26.0, radius: 2.2, xp: 0.0, score: 0.0 },
+        // CRYSTAL
+        EnemyDef { hp: 760.0, speed: 2.8, dmg: 22.0, radius: 2.0, xp: 0.0, score: 0.0 },
+        // COLOSSUS
+        EnemyDef { hp: 1000.0, speed: 2.4, dmg: 34.0, radius: 2.6, xp: 0.0, score: 0.0 },
+        // BONE
+        EnemyDef { hp: 700.0, speed: 3.0, dmg: 24.0, radius: 2.0, xp: 0.0, score: 0.0 },
+        // SENTINEL (mini-boss)
+        EnemyDef {
+            hp: 420.0,
+            speed: 2.2,
+            dmg: 28.0,
+            radius: 1.3,
+            xp: 60.0,
+            score: 600.0,
+        },
+        // CRAB
+        EnemyDef { hp: 900.0, speed: 3.2, dmg: 30.0, radius: 2.6, xp: 0.0, score: 0.0 },
     ];
-    &T[if kind >= GOLEM {
-        (kind - GOLEM + NORMAL_KINDS) as usize
-    } else {
-        kind as usize
+    &T[match kind {
+        SENTINEL => 16,
+        CRAB => 17,
+        k if k >= GOLEM => (k - GOLEM + NORMAL_KINDS) as usize,
+        k => k as usize,
     }]
 }
 
@@ -228,6 +271,16 @@ pub const H_FIRE: u8 = 3;
 pub const H_METEOR: u8 = 4;
 /// Player-owned poison cloud: damages and slows enemies.
 pub const H_POISON: u8 = 5;
+/// Enemy mortar: falls on a marked spot (vel = impact point), hurts players.
+pub const H_MORTAR: u8 = 6;
+/// Sentinel laser: two full lines through `pos` (a cross), angle in `vel.x`. Warns while
+/// `life > LASER_FIRE`, then hits every player on a line once, at light speed (no travel).
+/// Sent to clients with pos.y = angle and r = seconds of warning left (0 = firing).
+pub const H_LASER: u8 = 7;
+/// Boss attack telegraph (no damage): bright red marker where the attack will land, lives for the wind-up.
+/// vel.x = angle, vel.y = line count (0 = ring of radius r, 1 = charge lane, 2..7 = fan, 8+ = star), r = reach.
+/// Sent with pos.y = angle + 10 × lines, or −(seconds left) for a ring.
+pub const H_MARK: u8 = 8;
 pub const K_XP: u8 = 0;
 pub const K_COIN: u8 = 1;
 pub const K_HEAL: u8 = 2;

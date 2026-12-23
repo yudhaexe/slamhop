@@ -10,6 +10,7 @@
 //   muzzle flash on spawn → body faces its velocity → world-space trail → impact by what it hit
 //   (enemy: HIT event with direction · ground: dust + chunks + sparks · expired in the air: small fizzle).
 import * as THREE from 'three';
+import { flushInstances } from './instancing.js';
 
 const Z = new THREE.Vector3(0, 0, 1);
 const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), d3 = new THREE.Vector3();
@@ -63,10 +64,7 @@ class Layer {
     this.alpha.array[i] = a;
   }
   end() {
-    this.m.count = this.n;
-    this.m.instanceMatrix.needsUpdate = true;
-    if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true;
-    this.alpha.needsUpdate = true;
+    flushInstances(this.m, this.n, this.alpha);
   }
 }
 
@@ -174,7 +172,7 @@ export class Vfx {
       const cx = Math.cos(a), cz = Math.sin(a);
       this.particle('smoke', x + cx * d * 0.4, y + 0.15, z + cz * d * 0.4, cx * d * 2.2, 0.5 + Math.random() * 0.8, cz * d * 2.2,
         0.9 + Math.random() * 0.7, size * (0.7 + Math.random() * 0.6), Math.random() < 0.5 ? this.dust : this.dustDark, null,
-        { grow: 2.6, drag: 3.2, a: 0.6, g: -0.15, rot: 1.5 });
+        { grow: 2.6, drag: 3.2, a: 0.42, g: -0.15, rot: 1.5 });
     }
   }
 

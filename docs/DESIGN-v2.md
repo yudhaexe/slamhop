@@ -13,19 +13,16 @@ Prinsip: **semua angka di config**, semua acak memakai **seed** (server dan clie
 
 ### 1.1 Loop permainan
 ```
-Lobby → Stage 1 (map acak) ──[level boss tercapai: altar tengah aktif]──
-      → semua pemain hidup berdiri di lingkaran altar 3 dtk → teleport → Arena Boss
-      → boss mati: tiap pemain dapat chest hadiah → teleport → Stage 2 (map acak baru, lebih sulit) → …
+Lobby → Stage 1 (map acak) ──[jam stage habis (default 5:00): panggilan boss]──
+      → hitung mundur 10 dtk → semua pemain diteleport → Arena Boss
+      → boss mati: 1 chest hadiah gratis per pemain (keluar arena menunggu chest dibuka, maks 30 dtk)
+      → Stage 2 (map acak baru, lebih sulit, jam mulai dari 0) → …
 Endless. Game over = semua pemain tumbang (di stage maupun arena).
 ```
-- **Pemicu boss:** boss ke-k siap saat **level pemain tertinggi ≥ 5·k** (bisa diubah: `BossRule::{Highest, Average, Lowest}`).
-- **Altar:** muncul di tengah map dengan beacon cahaya dan panah di HUD.
-  - Yang dihitung hanya pemain **hidup**. Pemain tumbang ikut diteleport dan tetap bisa di-revive di arena.
-  - Keluar dari lingkaran membuat progres turun perlahan (anti-grief: progres tidak langsung reset).
-- **Makin lama makin ganas:**
-  - Di dalam stage, multiplier musuh naik dengan waktu.
-  - Kalau altar sudah aktif tapi tidak dipakai, setelah 60 dtk masuk **Overtime**: spawn rate dan peluang elite naik tiap menit, plus pengumuman di HUD.
-- **Arena boss:** map tersendiri (bundar, ±40 m) dengan pilar penutup dan hazard. Boss memanggil minion terbatas. Tidak ada chest di arena.
+- **Pemicu boss: waktu, bukan level.** Jarak boss dipilih di menu ("Boss muncul tiap": 3/5/7/10/15 menit, default 5) dan dikirim bersama pesan Start; server membatasi 60–1800 dtk (`BOSS_AFTER`, `BOSS_AFTER_RANGE`, `BOSS_TELEPORT_DELAY` = 10 dtk di `config.rs`). Level tetap per pemain. Gate berbasis level rata-rata bisa dimainkan (satu pemain farming, satu menyeret rata-rata) dan zona aman altar bisa di-camp; jam stage sama untuk semua dan tempo run bisa ditebak.
+- **Teleport otomatis** setelah hitung mundur: tidak perlu berdiri di altar, jadi tidak ada lagi ward altar (sumber abuse) maupun overtime. Altar tetap ada sebagai penanda; beam-nya menyala selama hitung mundur. Pemain tumbang ikut diteleport dan tetap bisa di-revive di arena.
+- **Makin lama makin ganas:** di dalam stage, multiplier musuh naik dengan waktu (dibatasi cap level/stage).
+- **Arena boss:** map tersendiri (bundar, ±40 m) dengan pilar penutup dan hazard. Boss memanggil minion terbatas. Chest hanya muncul setelah boss mati (hadiah).
 
 ### 1.2 Map acak (per stage, dari seed)
 | Fitur | Detail |
@@ -80,14 +77,13 @@ Endless. Game over = semua pemain tumbang (di stage maupun arena).
 ```
 n            = jumlah pemain
 playerFactor = 1 + 0.3·(n−1)
-coeff        = (playerFactor + menit_di_stage · 0.06 · n^0.2) · 1.25^stage · overtimeMult · greedMult
+coeff        = (playerFactor + menit_di_stage · 0.06 · n^0.2) · 1.25^stage · greedMult
 cap          = 1.6 + 0.12·levelRataRata + 0.6·stage            // multiplier MAKS
 mult         = min(coeff, cap)
 HP musuh     = HP_dasar · mult^1.15
 Damage musuh = Damage_dasar · (1 + 0.6·(mult−1))
 ```
 - **Batas multiplier** mengikat kekuatan musuh pada kekuatan pemain (level rata-rata) dan stage. Ini syarat "makin susah tapi tetap bisa dikalahkan".
-  - Overtime boleh menembus cap sampai **+50%**. Overtime adalah hukuman untuk berlama-lama, bukan untuk kalah level.
 - **Jumlah musuh:**
   - `alive_cap = min(70 + 45·(n−1) + 10·stage, 300)` dan `spawn_rate ∝ playerFactor`.
   - Setelah cap tercapai, kesulitan naik lewat elite dan HP, bukan jumlah.
@@ -198,7 +194,7 @@ web/src
 
 ## 3. Kriteria balance (diuji bot headless)
 - Bot 1 pemain mengalahkan boss stage 1 di ≥ 80% seed. Bot 4 pemain mencapai stage 3 di ≥ 60% seed.
-- Median run bot berakhir antara stage 3 dan 6. Tidak ada run yang abadi: overtime dan cap memastikan run berakhir sebelum ±45 menit.
+- Median run bot berakhir antara stage 3 dan 6. Tidak ada run yang abadi: jam boss per stage dan cap memastikan run berakhir sebelum ±45 menit.
 - Waktu membunuh musuh biasa (TTK) tetap di rentang 0.3–2 dtk pada build rata-rata di setiap stage.
 - Performa: 300 musuh, 4 pemain, efek High: ≤ 8 ms CPU/frame; draw call ≤ 180.
 
@@ -279,3 +275,46 @@ Riset UI/efek yang dipakai: antisipasi singkat sebelum reveal dan eskalasi per r
 Pemain yang selalu jalan memang sedikit lebih sulit di stage lanjut (solo 5/8 ke stage 3), tapi tetap bisa menang. Ember sekarang aktif di atas 3.5 m/s supaya tidak mati saat berjalan.
 
 Setelah chest 8 dan jangkauan ambil lebih besar (5 seed): sprint dan jalan sama-sama boss 1 5/5 di 1, 2 dan 4 pemain; stage 3 tercapai 5/5 kecuali jalan 2 pemain 4/5. Run tetap berakhir di stage 2–9, jadi game tidak jadi terlalu mudah.
+
+## 8. Efek, lingkungan, suara
+
+**Lapisan efek** (`web/src/vfx.js`). Setiap efek disusun dari lapisan dengan perilaku fisik sendiri:
+
+| Lapisan | Perilaku |
+|---|---|
+| flash | inti aditif 40–120 ms: momen impact |
+| fireball | gumpalan panas yang mengembang, naik, mendingin ke merah tua (ledakan) |
+| spark | memanjang searah kecepatan, warna mendingin putih → hue → gelap, drag + gravitasi, tergelincir di tanah |
+| ember | bara aditif, melayang naik, berkedip |
+| smoke | alpha-blended dan terkena cahaya; asap muncul setelah fireball, kecil lalu membesar; debu berwarna tanah biome |
+| chunk | puing solid, gravitasi penuh, memantul di terrain |
+| light | 3 point light tetap (tanpa recompile shader), menyala lalu meredup; mati di kualitas Rendah |
+| scorch | decal terrain yang mendingin dari merah menyala ke gosong |
+
+**Aturan proyektil** (sama untuk semua senjata, satu hue per senjata di semua lapisan): muzzle flash saat muncul → badan menghadap arah gerak → trail di ruang dunia → impact sesuai yang dikenai (musuh: event HIT dengan arah knockback · tanah: debu + puing + percikan · habis di udara: fizzle kecil). Server mengirim arah knockback di slot `b` event HIT; client mengirim id proyektil (stride 5).
+
+**Lingkungan.** Skybox prosedural (gradien, matahari + halo, awan blocky yang bergerak, bintang di arena; satu draw). Rumput: satu draw instanced, tile 48 m yang di-wrap di vertex shader mengikuti kamera, tinggi/kepadatan dari tekstur heightmap (tidak di air, tebing, pasir, plaza), memudar dekat kamera; 10rb tuft di Tinggi, 5rb di Sedang, mati di Rendah; unlit dan tanpa shadow (lihat §9). Tanah: butiran blocky 25 cm, patch noise, pita batuan di lereng (shader).
+
+**Suara** (`web/src/sfx.js`): tiap bunyi 1–4 lapisan (tone, noise terfilter, sub-bass), jitter pitch untuk bunyi yang sering, kompresor master + reverb ruang kecil, volume ledakan/meteor/kill menurun dengan jarak, slider volume.
+
+## 9. Performa render
+
+Diukur di browser otomasi, 1920×855, kualitas Tinggi, awal run:
+
+| Langkah | FPS |
+|---|---|
+| Sebelum | 30–34 |
+| Pool instanced kosong disembunyikan + upload hanya instance terpakai (`web/src/instancing.js`) | ±+1 (lebih terasa saat VFX ramai) |
+| FXAA digabung ke pass grade (ganti SMAA terpisah), shockwave jadi pass on-demand | 34 |
+| Shadow map dirender ulang maks ~40 Hz (`shadowMap.autoUpdate = false`) | 47 |
+| + resolusi dinamis | 54 (skala 0,9) |
+
+**Render berdasarkan pandangan.** Pohon dan batu: satu InstancedMesh per jenis untuk seluruh peta, jadi three.js tidak pernah meng-cull-nya. Sekarang tiap frame hanya instance di dalam frustum kamera (margin 8 m supaya bayangan dari tepi layar tetap ada) dan dalam jarak kabut yang dikirim ke GPU (`CulledInstances`, `web/src/instancing.js`). Hasil: sekitar 40% instance digambar, segitiga per frame 289rb → 222rb. Enemy di luar pandangan tidak di-pose (matriks per joint) dan tidak digambar. Di Intel Iris Xe FPS-nya hampir tidak berubah karena GPU ini terbatas fill-rate, bukan verteks; hematnya terasa di GPU diskrit dan saat enemy banyak (CPU).
+
+**Rumput unlit.** Bilah rumput tipis membuat GPU boros per pixel; dengan cahaya per-fragmen (Lambert), rumput memotong FPS sampai separuh di peta hutan. Sekarang MeshBasic dengan gradasi warna pangkal → ujung (kabut tetap berlaku), 10rb tuft di Tinggi dan 5rb di Sedang. A/B bergantian: biayanya di dalam noise pengukuran.
+
+Resolusi dinamis: FPS < 52 selama 1 s menurunkan resolusi 10% (min 60%); baru kalau sudah mentok, kualitas turun satu level. Resolusi naik lagi setelah 5 s di atas 58 FPS. Shadow map 2048 di Tinggi, 1024 di Sedang. Tidak pindah ke WebGPU: rantai post-processing (`postprocessing`) hanya WebGL, dan laporan forum three.js r183 menunjukkan WebGPURenderer lebih berat di CPU untuk scene dengan banyak mesh.
+
+## 10. Tutorial kontrol
+
+Kartu kontrol di kiri tiap awal run (keyboard atau sentuh sesuai perangkat). Game tidak dijeda: baris dicoret begitu kontrolnya dipakai, kartu hilang saat semua dipakai atau setelah 25 s; H menampilkan/menyembunyikan. Dodge: Caps Lock (sebelah A) atau F; Caps Lock memicu dodge 150 ms karena macOS tidak mengirim keyup saat tombol ditahan.

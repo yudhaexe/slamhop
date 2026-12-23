@@ -10,6 +10,8 @@
 </head>
 <body>
   <canvas id="c"></canvas>
+  <div id="fps" aria-hidden="true"></div>
+  <div id="tutorial" class="hidden" aria-live="polite"></div>
 
   <div id="loading" class="screen">
     <h1 class="logo">SLAMHOP</h1>
@@ -18,40 +20,51 @@
 
   <div id="menu" class="screen hidden">
     <h1 class="logo">SLAMHOP</h1>
-    <p class="tagline">Co-op arena survivor · slide · bunny hop · bertahan selamanya</p>
+    <p class="tagline" data-en="Co-op arena survivor · slide · bunny hop · survive forever">Co-op arena survivor · slide · bunny hop · bertahan selamanya</p>
     <div class="card-panel">
-      <label>Nama <input id="name" maxlength="16" autocomplete="off" /></label>
-      <div class="label">Senjata awal</div>
+      <label><span data-en="Name">Nama</span> <input id="name" maxlength="16" autocomplete="off" /></label>
+      <div class="label" data-en="Starting weapon">Senjata awal</div>
       <div id="weapons" class="weapon-pick"></div>
+      <label class="inline"><span data-en="Difficulty">Kesulitan</span>
+        <select id="difficulty" data-en-title="Easy = relaxed · Normal = enemies keep up with your level · Hard = more elites · Hardcore = no revive, score ×3" title="Easy = santai · Normal = musuh mengejar levelmu · Hard = elite lebih banyak · Hardcore = tanpa revive, skor ×3">
+          <option value="0">Easy</option><option value="1">Normal</option><option value="2">Hard</option><option value="3" data-en="Hardcore (no revive)">Hardcore (tanpa revive)</option>
+        </select>
+      </label>
+      <label class="inline"><span data-en="Boss every">Boss muncul tiap</span>
+        <select id="boss-every" data-en-title="Applies to runs you start (Solo, Offline, or the Start button in a room)" title="Berlaku untuk run yang kamu mulai (Solo, Offline, atau tombol Mulai di room)">
+          <option value="3" data-en="3 min">3 menit</option><option value="5" data-en="5 min">5 menit</option><option value="7" data-en="7 min">7 menit</option>
+          <option value="10" data-en="10 min">10 menit</option><option value="15" data-en="15 min">15 menit</option>
+        </select>
+      </label>
       <div class="row">
-        <button id="btn-solo" class="big">Main Solo</button>
-        <button id="btn-create" class="big">Buat Room</button>
+        <button id="btn-solo" class="big" data-en="Play Solo">Main Solo</button>
+        <button id="btn-create" class="big" data-en="Create Room">Buat Room</button>
       </div>
       <div class="row">
-        <input id="code" placeholder="KODE ROOM" maxlength="8" autocomplete="off" />
-        <button id="btn-join">Gabung</button>
+        <input id="code" placeholder="KODE ROOM" data-en-placeholder="ROOM CODE" maxlength="8" autocomplete="off" />
+        <button id="btn-join" data-en="Join">Gabung</button>
       </div>
       <div class="row">
-        <button id="btn-settings" class="ghost">Pengaturan</button>
+        <button id="btn-settings" class="ghost" data-en="Settings">Pengaturan</button>
         <button id="btn-board" class="ghost">Leaderboard</button>
-        <button id="btn-offline" class="ghost" title="Jalan penuh di browser, tanpa server, tidak masuk leaderboard">Offline</button>
+        <button id="btn-offline" class="ghost" data-en-title="Runs fully in the browser, no server, not on the leaderboard" title="Jalan penuh di browser, tanpa server, tidak masuk leaderboard">Offline</button>
       </div>
       <p id="menu-msg" class="msg"></p>
     </div>
     <details class="howto">
-      <summary>Cara main</summary>
-      <p><b>WASD</b> jalan · <b>Shift</b> sprint · <b>F</b> dodge (pakai energi) · <b>M</b> peta · <b>O</b> pengaturan · <b>← →</b> putar kamera · <b>↑ ↓</b> miringkan kamera · <b>Space</b> lompat (tahan = bunny hop) · <b>C</b> slide · <b>E</b> chest / shrine · <b>1 2 3</b> pilih upgrade · <b>R</b> acak ulang kartu · <b>Enter</b> mulai · <b>Tab</b> skor tim · <b>Esc</b> keluar (lobby / game over)</p>
-      <p><b>HP/tablet:</b> jempol kiri = joystick, geser layar kanan = putar kamera, tombol Lompat / Slide / Dodge / Sprint / E / Peta di kanan bawah. Kartu upgrade tinggal disentuh.</p>
-      <p><b>Kartu:</b> tiap kartu senjata atau tome. Kalau sudah punya, kartunya menaikkan level item itu (sampai batas level sesuai level kamu). Kalau belum punya, item masuk slot kosong. Kartu tidak pernah menimpa item lain; slot penuh berarti hanya item yang kamu punya yang muncul. Kartu <b>Berkah</b> langsung berlaku dan tidak makan slot. Selama memilih kartu kamu kebal maksimal 6 detik.</p>
-      <p>Senjata menyerang otomatis. Kristal XP milik yang mengambil — level, koin, dan slot skill tiap pemain sendiri-sendiri. Slot senjata/tome terbuka di level 5, 10, 15, 20. Tiap kelipatan 5 level rata-rata tim, <b>altar di tengah</b> menyala: semua pemain berdiri di sana untuk teleport ke arena boss. Boss kalah → hadiah → map acak baru yang lebih sulit. Altar dibiarkan → musuh makin ganas (overtime).</p>
-      <p>Map acak: bukit berteras, sungai (berenang lebih lambat, tidak bisa slide), pohon, jump pad. Chest muncul acak dan hilang saat dibuka. Shrine: berdiri untuk buff, tantangan elite, keserakahan, mata air. Darah tersebar di map dan dijatuhkan musuh (10%). Slide di turunan bikin makin cepat; mendarat keras = <b>SLAM</b>. Teman tumbang? Berdiri di dekatnya 3 detik untuk revive.</p>
+      <summary data-en="How to play">Cara main</summary>
+      <p data-en="&lt;b&gt;WASD&lt;/b&gt; move · &lt;b&gt;Shift&lt;/b&gt; sprint · &lt;b&gt;Caps Lock / F&lt;/b&gt; dodge (uses energy) · &lt;b&gt;M&lt;/b&gt; map · &lt;b&gt;O&lt;/b&gt; settings · &lt;b&gt;← →&lt;/b&gt; turn camera · &lt;b&gt;↑ ↓&lt;/b&gt; tilt camera · &lt;b&gt;Space&lt;/b&gt; jump (hold = bunny hop) · &lt;b&gt;C / Ctrl&lt;/b&gt; slide · &lt;b&gt;E&lt;/b&gt; chest / shrine · &lt;b&gt;1 2 3&lt;/b&gt; pick upgrade · &lt;b&gt;R&lt;/b&gt; reroll cards · &lt;b&gt;Enter&lt;/b&gt; start · &lt;b&gt;Tab&lt;/b&gt; team score · &lt;b&gt;Esc&lt;/b&gt; leave (lobby / game over)"><b>WASD</b> jalan · <b>Shift</b> sprint · <b>Caps Lock / F</b> dodge (pakai energi) · <b>M</b> peta · <b>O</b> pengaturan · <b>← →</b> putar kamera · <b>↑ ↓</b> miringkan kamera · <b>Space</b> lompat (tahan = bunny hop) · <b>C / Ctrl</b> slide · <b>E</b> chest / shrine · <b>1 2 3</b> pilih upgrade · <b>R</b> acak ulang kartu · <b>Enter</b> mulai · <b>Tab</b> skor tim · <b>Esc</b> keluar (lobby / game over)</p>
+      <p data-en="&lt;b&gt;Phone/tablet:&lt;/b&gt; left thumb = joystick, drag the right side of the screen = turn camera, Jump / Slide / Dodge / Sprint / E / Map buttons at the bottom right. Just tap an upgrade card to pick it."><b>HP/tablet:</b> jempol kiri = joystick, geser layar kanan = putar kamera, tombol Lompat / Slide / Dodge / Sprint / E / Peta di kanan bawah. Kartu upgrade tinggal disentuh.</p>
+      <p data-en="&lt;b&gt;Cards:&lt;/b&gt; every card is a weapon or a tome. If you already own it, the card levels that item up (capped according to your level). If not, the item goes into an empty slot. Cards never replace another item; with full slots only items you own appear. &lt;b&gt;Blessing&lt;/b&gt; cards apply instantly and take no slot. While choosing a card you are invulnerable for up to 6 seconds."><b>Kartu:</b> tiap kartu senjata atau tome. Kalau sudah punya, kartunya menaikkan level item itu (sampai batas level sesuai level kamu). Kalau belum punya, item masuk slot kosong. Kartu tidak pernah menimpa item lain; slot penuh berarti hanya item yang kamu punya yang muncul. Kartu <b>Berkah</b> langsung berlaku dan tidak makan slot. Selama memilih kartu kamu kebal maksimal 6 detik.</p>
+      <p data-en="Weapons attack automatically. XP crystals belong to whoever picks them up — level, coins and skill slots are per player. Weapon/tome slots unlock at levels 5, 10, 15, 20. Pick the difficulty in the menu (Normal: enemies scale with your level, standing still = going down). The run clock does not reset between stages. Halfway to each boss the Prism Sentinel mini-boss appears: 4 lasers across the map — watch for the red lines, then move aside or jump. Red circle on the ground = a mortar is about to land. The boss arrives on the stage clock (every 5 minutes by default, changeable in the menu): a 10-second countdown, then all players are teleported to the boss arena. Boss defeated → every player gets a reward chest → a new, harder random map.">Senjata menyerang otomatis. Kristal XP milik yang mengambil — level, koin, dan slot skill tiap pemain sendiri-sendiri. Slot senjata/tome terbuka di level 5, 10, 15, 20. Pilih kesulitan di menu (Normal: musuh ikut kuat mengejar levelmu, berdiri diam = tumbang). Jam run tidak di-reset antar stage. Di tengah jam boss muncul mini-boss Prism Sentinel: 4 laser lintas map, lihat garis merah lalu menyingkir atau lompat. Lingkaran merah di tanah = mortir akan jatuh. Boss datang sesuai jam stage (default tiap 5 menit, bisa diubah di menu): hitung mundur 10 detik, lalu semua pemain diteleport ke arena boss. Boss kalah → tiap pemain dapat chest hadiah → map acak baru yang lebih sulit.</p>
+      <p data-en="Random maps: terraced hills, rivers (slower swimming, no sliding), trees, jump pads. Chests spawn randomly and vanish when opened. Shrines: stand in them for buffs, elite challenges, greed, springs. Health pickups are scattered across the map and dropped by enemies (10%). Sliding downhill keeps building speed; a hard landing = &lt;b&gt;SLAM&lt;/b&gt;. Teammate down? Stand next to them for 3 seconds to revive.">Map acak: bukit berteras, sungai (berenang lebih lambat, tidak bisa slide), pohon, jump pad. Chest muncul acak dan hilang saat dibuka. Shrine: berdiri untuk buff, tantangan elite, keserakahan, mata air. Darah tersebar di map dan dijatuhkan musuh (10%). Slide di turunan bikin makin cepat; mendarat keras = <b>SLAM</b>. Teman tumbang? Berdiri di dekatnya 3 detik untuk revive.</p>
     </details>
   </div>
 
   <div id="board" class="screen hidden">
-    <h2>Leaderboard — per sesi</h2>
-    <table><thead><tr><th>#</th><th>Tim</th><th>Pemain</th><th>Skor</th><th>Stage</th><th>Level</th><th>Waktu</th><th>Boss</th><th>Kill</th></tr></thead><tbody id="board-rows"></tbody></table>
-    <button id="btn-board-back">Kembali</button>
+    <h2 data-en="Leaderboard — per session">Leaderboard — per sesi</h2>
+    <table><thead><tr><th>#</th><th data-en="Team">Tim</th><th data-en="Player">Pemain</th><th data-en="Score">Skor</th><th>Stage</th><th>Level</th><th data-en="Time">Waktu</th><th>Boss</th><th>Kill</th></tr></thead><tbody id="board-rows"></tbody></table>
+    <button id="btn-board-back" data-en="Back">Kembali</button>
   </div>
 
   <div id="hud" class="hidden">
@@ -64,65 +77,76 @@
     </div>
     <div id="stats">
       <div id="score">0</div>
-      <div><span id="kills">0</span> kill · <span id="gold">0</span> <i class="coin" aria-label="koin"></i></div>
+      <div><span id="kills">0</span> kill · <span id="gold">0</span> <i class="coin" aria-label="koin" data-en-label="coins"></i> <span id="pity" data-en-title="The 10th paid chest without an Epic+ card is guaranteed Epic+" title="Chest berbayar ke-10 tanpa kartu Epic+ dijamin Epic+"></span></div>
     </div>
     <div id="team"></div>
     <canvas id="minimap" width="170" height="170"></canvas>
     <div id="altar" class="hidden"></div>
     <div id="hp"><i id="hpfill"></i><span id="hptext">100</span></div>
-    <div id="energy" title="Energi dodge"><i id="energyfill"></i><b class="tick" style="left:35%"></b><b class="tick" style="left:70%"></b></div>
+    <div id="energy" title="Energi dodge" data-en-title="Dodge energy"><i id="energyfill"></i><b class="tick" style="left:35%"></b><b class="tick" style="left:70%"></b></div>
     <div id="speed"><b id="speedval">0</b><small>m/s</small> <span id="gait"></span></div>
-    <button id="btn-hud-settings" class="hud-icon" aria-label="Pengaturan (O)" title="Pengaturan (O)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    <button id="btn-hud-settings" class="hud-icon" aria-label="Pengaturan (O)" title="Pengaturan (O)" data-en-label="Settings (O)" data-en-title="Settings (O)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
     <div id="tbtns">
-      <button id="t-map">Peta</button>
+      <button id="t-map" data-en="Map">Peta</button>
       <button id="t-use">E</button>
       <button id="t-sprint" aria-pressed="false">Sprint</button>
       <button id="t-dodge">Dodge</button>
       <button id="t-slide">Slide</button>
-      <button id="t-jump">Lompat</button>
+      <button id="t-jump" data-en="Jump">Lompat</button>
     </div>
-    <div id="rotate">Putar HP ke posisi landscape</div>
+    <div id="rotate" data-en="Rotate your phone to landscape">Putar HP ke posisi landscape</div>
     <div id="loadout"><div id="wslots"></div><div id="tslots"></div></div>
     <div id="prompt" class="hidden"></div>
+    <div id="threats" aria-hidden="true"></div>
+    <div id="devwarn" class="hidden" role="alert"><span data-en="DevTools detected. Close it within">DevTools terdeteksi. Tutup dalam</span> <b id="devwarn-n">10</b> <span data-en="seconds, or the Guardian comes.">detik, atau Penjaga datang.</span><small data-en="Not DevTools? Reset your browser zoom to 100%.">Bukan DevTools? Kembalikan zoom browser ke 100%.</small></div>
+    <div id="nocheat" class="hidden" role="alert"><b>Don't cheat, please.</b><small data-en="Back to menu…">Kembali ke menu…</small></div>
+    <div id="swarm" class="hidden" aria-live="polite"><div class="reel"><b></b></div><p></p></div>
+    <div id="milestone" class="hidden" aria-live="polite"><b></b><span></span></div>
+    <div id="combo" class="hidden"><b id="combo-n"></b><em>KILL COMBO</em><span id="combo-m"></span><i><i id="combo-bar"></i></i></div>
+    <div id="slot" class="hidden" aria-live="polite"><div class="reels"><span></span><span></span><span></span></div><p id="slot-res"></p></div>
     <div id="lobby" class="hidden">
       <h2>Room <span id="lobby-code"></span></h2>
-      <p>Bagikan kode ini ke teman (maks 4 pemain). Latihan gerak dulu sambil menunggu.</p>
+      <p data-en="Share this code with friends (max 8 players). Practice moving while you wait. Boss timing follows the &quot;Boss every&quot; setting of the player who presses Start.">Bagikan kode ini ke teman (maks 8 pemain). Latihan gerak dulu sambil menunggu. Jarak boss mengikuti pilihan "Boss muncul tiap" milik pemain yang menekan Mulai.</p>
       <ul id="lobby-list"></ul>
-      <div class="row"><button id="btn-start" class="big">Mulai (Enter)</button><button id="btn-lobby-leave">Keluar</button></div>
+      <div class="row"><button id="btn-start" class="big" data-en="Start (Enter)">Mulai (Enter)</button><button id="btn-lobby-leave" data-en="Leave">Keluar</button></div>
     </div>
+    <aside id="card-preview" class="hidden" aria-live="polite"></aside>
     <div id="cards" class="hidden">
-      <h2 id="cards-title">Pilih upgrade</h2>
+      <h2 id="cards-title" data-en="Choose an upgrade">Pilih upgrade</h2>
       <div id="gacha" class="hidden"><div id="gacha-strip"></div><i id="gacha-needle"></i></div>
+      <div id="chest-open" class="hidden" aria-hidden="true"><i class="lid"></i><i class="box"></i><i class="rays"></i></div>
       <div id="card-row"></div>
+      <p id="odds"></p>
       <div class="cards-foot"><button id="reroll"></button><p id="card-more"></p></div>
-      <p class="shield-note">Kebal selama memilih (maks 6 dtk)</p>
+      <p class="shield-note" data-en="Game keeps running · 3 s invulnerable on level-up / chest (once per 12 s)">Game tetap jalan · kebal 3 dtk saat naik level / buka chest (sekali per 12 dtk)</p>
     </div>
     <div id="scoreboard" class="hidden"></div>
     <div id="over" class="hidden">
       <h2>GAME OVER</h2>
+      <div id="over-best"></div>
       <div id="over-stats"></div>
       <div id="over-build"></div>
-      <div class="row"><button id="btn-again" class="big">Main lagi</button><button id="btn-menu">Menu</button></div>
+      <div class="row"><button id="btn-again" class="big" data-en="Play again">Main lagi</button><button id="btn-menu">Menu</button></div>
     </div>
     <div id="tags"></div>
     <div id="nums"></div>
     <div id="vignette"></div>
   </div>
 
-  <div id="mapview" class="hidden" role="dialog" aria-label="Peta">
+  <div id="mapview" class="hidden" role="dialog" aria-label="Peta" data-en-label="Map">
     <canvas id="mapcanvas"></canvas>
     <div class="map-bar">
-      <b>Peta</b><span id="map-zoom"></span>
-      <button id="map-out" aria-label="Perkecil">−</button><button id="map-in" aria-label="Perbesar">+</button>
-      <button id="map-centre">Ke posisiku</button><button id="map-close">Tutup (M)</button>
+      <b data-en="Map">Peta</b><span id="map-zoom"></span>
+      <button id="map-out" aria-label="Perkecil" data-en-label="Zoom out">−</button><button id="map-in" aria-label="Perbesar" data-en-label="Zoom in">+</button>
+      <button id="map-centre" data-en="My position">Ke posisiku</button><button id="map-close" data-en="Close (M)">Tutup (M)</button>
     </div>
-    <ul class="map-legend"><li><i style="background:#ffd23f"></i>Chest</li><li><i style="background:#fff"></i>Chest gratis</li><li><i style="background:#ff4a7a"></i>Altar</li><li><i style="background:#ff2d55"></i>Boss</li><li><i style="background:#6fd6ff"></i>Shrine</li></ul>
+    <ul class="map-legend"><li><i style="background:#ffd23f"></i>Chest</li><li><i style="background:#fff"></i><span data-en="Free chest">Chest gratis</span></li><li><i style="background:#ff4a7a"></i>Altar</li><li><i style="background:#ff2d55"></i>Boss</li><li><i style="background:#6fd6ff"></i>Shrine</li></ul>
   </div>
-  <div id="settings" class="hidden" role="dialog" aria-label="Pengaturan">
+  <div id="settings" class="hidden" role="dialog" aria-label="Pengaturan" data-en-label="Settings">
     <div class="settings-panel">
-      <h2>Pengaturan</h2>
+      <h2 data-en="Settings">Pengaturan</h2>
       <div id="settings-body"></div>
-      <div class="row"><button id="settings-reset" class="ghost">Kembalikan default</button><button id="settings-close" class="big">Selesai</button></div>
+      <div class="row"><button id="settings-exit" class="ghost danger" hidden data-en="Exit to menu">Keluar ke menu</button><button id="settings-reset" class="ghost" data-en="Reset to defaults">Kembalikan default</button><button id="settings-close" class="big" data-en="Done">Selesai</button></div>
     </div>
   </div>
   <div id="touchpad"><div id="stick"><i id="knob"></i></div></div>
