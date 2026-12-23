@@ -252,7 +252,10 @@ impl World {
                         continue;
                     }
                     let (_, base_cd) = WEAPON_BASE[w.kind as usize];
-                    w.timer = base_cd * p.stats.cd / (1.0 + 0.08 * (w.level - 1) as f32);
+                    w.timer = base_cd * p.stats.cd / (1.0 + 0.08 * (w.level - 1) as f32) * self.rng.range(1.0 - FIRE_JITTER, 1.0 + FIRE_JITTER);
+                    if w.kind == W_METEOR && w.evo > 0 {
+                        w.timer *= METEOR_EVO_CD;
+                    }
                     if p.stats.echo > 0.0 && self.rng.f() < p.stats.echo {
                         w.timer *= 0.25;
                     }
@@ -400,9 +403,9 @@ impl World {
                         }
                     }
                     W_METEOR => {
-                        // Evolved: a single meteor, area ×2.5 / ×3.5 / ×5 and damage to match.
+                        // Evolved: a single bigger, harder meteor on a longer cooldown (METEOR_EVO).
                         let n = if ev > 0 { 1 } else { 1 + st.proj as usize + (w.level / 3) as usize };
-                        let (area, mul) = [(1.0, 1.0), (2.5, 2.5), (3.5, 3.5), (5.0, 5.0)][ev.min(3)];
+                        let (area, mul) = METEOR_EVO[ev.min(3)];
                         let t = self.nearest(pos, 20.0, 12, &[]);
                         if t.is_empty() {
                             self.players[pid].weapons[wi].timer = 0.2;

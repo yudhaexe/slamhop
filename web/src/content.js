@@ -82,7 +82,7 @@ export const EVOLUTIONS = [
   [t('Jejak Neraka', 'Hellfire Trail'), t('api lebih lebar dan lebih lama', 'wider, longer-lasting fire')],
   [t('Hujan Kristal', 'Crystal Rain'), t('+2 serpihan, tembus musuh', '+2 shards, pierce enemies')],
   [t('Kawanan Dart', 'Dart Swarm'), t('+2 dart pencari', '+2 seeker darts')],
-  [t('Meteor Tunggal', 'Lone Meteor'), t('1 meteor raksasa: area ×2,5 / ×3,5 / ×5', '1 giant meteor: area ×2.5 / ×3.5 / ×5')],
+  [t('Meteor Tunggal', 'Lone Meteor'), t('1 meteor raksasa, lebih jarang: area ×1,8 / ×2,2 / ×2,6, damage ×3 / ×4 / ×5,5', '1 giant meteor, slower: area ×1.8 / ×2.2 / ×2.6, damage ×3 / ×4 / ×5.5')],
   [t('Wabah', 'Plague'), t('awan spora lebih besar, +1 awan', 'bigger spore cloud, +1 cloud')],
   [t('Tandan Pisang', 'Banana Bunch'), t('+1 pisang, kulit lebih lebar', '+1 banana, wider peels')],
 ];

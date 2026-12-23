@@ -57,3 +57,9 @@ Status: [x] selesai · [~] sebagian · [ ] belum. Diperbarui setiap kali ada per
 - [x] Analog kiri saat kartu terbuka: panel pindah ke kanan + hero tidak lagi dibekukan di offline (sisa freeze lama di client)
 - [ ] Pop-up pemilihan tome: (pesan terpotong, tanyakan detail)
 - [x] Tes di iframe 852×393 (sentuhan sintetis). [ ] Tes di HP Android asli via adb (butuh HP tersambung)
+
+## v0.7.2: balance
+- [x] Meteor evolusi terlalu kuat (tinggal berdiri sampai game selesai) → area ×1,8/2,2/2,6 (dulu ×2,5/3,5/5), damage ×3/4/5,5, cooldown ×1,5 (`METEOR_EVO`)
+- [x] Timing tembakan senjata dibedakan: cooldown acak ±12% (`FIRE_JITTER`), senjata tidak lagi serentak
+- [x] Difficulty: bahaya ×(1 + 0,5 per 10 level rata-rata tim) (`LEVEL_STEP`, `LEVEL_STEP_MULT`)
+- [x] Inflasi: harga chest, mesin slot, dan reroll +8% per menit run (`INFLATION_PER_MIN`); reroll pertama per stage tetap gratis

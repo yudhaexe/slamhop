@@ -131,6 +131,8 @@ pub const BLESSING_CHANCE: f32 = 0.25;
 pub const REROLL_COST_STEP: u32 = 10;
 
 // ---- Economy
+/// Inflation: chest, slot machine and reroll prices rise this much per minute of run time.
+pub const INFLATION_PER_MIN: f32 = 0.08;
 pub fn chest_cost(opened: u32, stage: u32) -> u32 {
     (15.0 * 1.25f32.powi(opened as i32) * (1.0 + 0.5 * stage as f32)).round() as u32
 }
@@ -297,6 +299,14 @@ pub const PLAYER_FACTOR: f32 = 0.05;
 pub const SPAWN_PLAYER_FACTOR: f32 = 0.45;
 pub const TIME_FACTOR: f32 = 0.06;
 pub const STAGE_FACTOR: f32 = 1.25;
+/// Danger ×(1 + LEVEL_STEP_MULT) for every LEVEL_STEP team levels (average), on top of the cap below.
+pub const LEVEL_STEP: f32 = 10.0;
+pub const LEVEL_STEP_MULT: f32 = 0.5;
+/// Weapon cooldowns vary by ±this so weapons drift apart instead of all firing together.
+pub const FIRE_JITTER: f32 = 0.12;
+/// Evolved meteor by evo level: (area ×, damage ×). Cooldown ×METEOR_EVO_CD once evolved.
+pub const METEOR_EVO: [(f32, f32); 4] = [(1.0, 1.0), (1.8, 3.0), (2.2, 4.0), (2.6, 5.5)];
+pub const METEOR_EVO_CD: f32 = 1.5;
 pub const CAP_BASE: f32 = 1.6;
 pub const CAP_PER_LEVEL: f32 = 0.12;
 pub const CAP_PER_STAGE: f32 = 0.6;

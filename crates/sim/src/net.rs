@@ -452,7 +452,7 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
             w.f32(xp_needed(p.level));
             w.u32(p.gold);
             w.u32(world.chest_cost(i));
-            w.u32(p.reroll_cost());
+            w.u32(world.reroll_cost(i));
             w.u8(p.weapon_slots() as u8);
             w.u8(p.tome_slots() as u8);
             w.u8(weapon_cap(p.level));

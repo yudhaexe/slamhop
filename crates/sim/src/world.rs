@@ -603,7 +603,15 @@ impl World {
     }
 
     pub fn chest_cost(&self, pid: usize) -> u32 {
-        chest_cost(self.players.get(pid).map_or(0, |p| p.chests_opened), self.stage)
+        (chest_cost(self.players.get(pid).map_or(0, |p| p.chests_opened), self.stage) as f32 * self.inflation()).round() as u32
+    }
+    /// Price multiplier that grows with run time (INFLATION_PER_MIN).
+    pub fn inflation(&self) -> f32 {
+        1.0 + INFLATION_PER_MIN * self.time / 60.0
+    }
+    /// Reroll price for this player now, inflation included (first per stage stays free).
+    pub fn reroll_cost(&self, pid: usize) -> u32 {
+        self.players.get(pid).map_or(0, |p| (p.reroll_cost() as f32 * self.inflation()).round() as u32)
     }
 
     pub fn avg_level(&self) -> f32 {
@@ -646,7 +654,8 @@ impl World {
     /// Enemy strength multiplier: coefficient capped by team power and stage.
     pub fn mult(&self) -> f32 {
         let cap = CAP_BASE + CAP_PER_LEVEL * self.avg_level() + CAP_PER_STAGE * self.stage as f32;
-        self.coeff().max(cap * self.difficulty().floor).min(cap)
+        let step = 1.0 + LEVEL_STEP_MULT * (self.avg_level() / LEVEL_STEP).floor();
+        self.coeff().max(cap * self.difficulty().floor).min(cap) * step
     }
 
     /// Returns the player slot, or None when full.
@@ -786,7 +795,7 @@ impl World {
         let Some(p) = self.players.get(pid) else {
             return;
         };
-        let cost = p.reroll_cost();
+        let cost = self.reroll_cost(pid);
         if p.cards.is_empty() || p.gold < cost || p.queue.is_empty() {
             return;
         }
