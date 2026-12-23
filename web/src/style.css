@@ -444,3 +444,32 @@ body:has(#cards.hidden) #card-preview { display: none; }
   #weapon-preview { display: none; }
   .menu-side { order: 3; }
 }
+
+/* ---- v0.7.1 scroll + touch fixes ---- */
+/* Centred flex content that overflows gets cut off at the top and can't be scrolled back: centre only while it fits. */
+.screen { justify-content: safe center; }
+/* Every overflowing panel scrolls inside itself (the page under it never moves). */
+.screen, #cards, #lobby, #over, #over-build, .settings-panel, #board { touch-action: pan-y; overscroll-behavior: contain; }
+#cards { max-height: calc(100dvh - 16px); overflow-y: auto; }
+#gacha { width: min(640px, 100%); }
+/* Tutorial: a close button that works for touch and mouse (the card itself lets touches through). */
+#tutorial .tut-x { pointer-events: auto; min-width: 36px; min-height: 36px; margin: -8px -8px 0 8px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #e8edf2; font: 700 18px/1 system-ui, sans-serif; cursor: pointer; }
+#tutorial .tut-x:hover, #tutorial .tut-x:focus-visible { background: #ffffff22; }
+#tutorial h3 > span { flex: 1; }
+/* Touch: pop-ups sit on the right so the left thumb keeps the joystick while choosing. */
+body.touch #cards, body.touch #lobby { left: auto; right: max(8px, env(safe-area-inset-right)); top: max(6px, env(safe-area-inset-top)); bottom: auto; transform: none; min-width: 0; width: min(62vw, 600px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+body.touch #cards.closing { transform: translateY(-8px) scale(.98); }
+body.touch #card-row { flex-direction: row; gap: 8px; }
+body.touch .card { width: auto; flex: 1 1 0; min-width: 0; }
+body.touch .card kbd, body.touch #cards .shield-note, body.touch #odds { display: none; }
+body.touch #card-preview { display: none; }
+/* Phones in landscape: menu as two columns (setup | play), notes below, small logo. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .screen .logo { font-size: 30px; }
+  .screen .tagline { display: none; }
+  .menu-cols { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 10px; }
+  .menu-cols > .card-panel { min-width: 0; width: min(440px, 54vw); }
+  .menu-cols > .menu-play { width: min(300px, 38vw); }
+  .menu-side { order: 3; width: min(700px, 94vw); }
+  .card-panel { padding: 12px; gap: 8px; }
+}

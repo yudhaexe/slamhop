@@ -49,3 +49,11 @@ Status: [x] selesai · [~] sebagian · [ ] belum. Diperbarui setiap kali ada per
 - [x] Badai salju (tundra): tanah licin, musuh melambat
 - [x] Hujan emas
 - [ ] Belum: efek dorong/ikat pemain dihitung di client (server hanya cek batas posisi), tornado online belum dites multiplayer
+
+## v0.7.1: UI/UX mobile (permintaan setelah v0.7.0)
+- [x] Scroll: konten yang meluap tidak bisa di-scroll ke atas lagi → `.screen` pakai `safe center`, panel (kartu, settings, game over) scroll di dalam dirinya
+- [x] Mobile: menu HP landscape jadi 2 kolom (setup | play), logo kecil; kartu di kanan atas
+- [x] Panel tutorial punya tombol ✕ (sentuh dan mouse)
+- [x] Analog kiri saat kartu terbuka: panel pindah ke kanan + hero tidak lagi dibekukan di offline (sisa freeze lama di client)
+- [ ] Pop-up pemilihan tome: (pesan terpotong, tanyakan detail)
+- [x] Tes di iframe 852×393 (sentuhan sintetis). [ ] Tes di HP Android asli via adb (butuh HP tersambung)

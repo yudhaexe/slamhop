@@ -34,13 +34,14 @@ export class Tutorial {
     this.done = new Set();
     this.t = 0;
     this.on = false;
+    this.el.addEventListener('click', (e) => { if (e.target.closest('.tut-x')) this.show(false); });
   }
 
   start(touch, sprintMode) {
     const rows = ROWS[touch ? 'touch' : 'keys'];
     this.done.clear();
     this.t = 0;
-    this.el.innerHTML = `<h3>${t('Kontrol', 'Controls')} <small>${touch ? '' : t('<kbd>H</kbd> sembunyikan', '<kbd>H</kbd> hide')}</small></h3><ul>${rows.map(([id, key, text]) => {
+    this.el.innerHTML = `<h3><span>${t('Kontrol', 'Controls')}</span> <small>${touch ? '' : t('<kbd>H</kbd> sembunyikan', '<kbd>H</kbd> hide')}</small><button class="tut-x" aria-label="${t('Tutup', 'Close')}">✕</button></h3><ul>${rows.map(([id, key, text]) => {
       const label = id === 'sprint' && !touch ? `Sprint (${sprintMode === 'hold' ? t('tahan', 'hold') : t('tekan sekali', 'toggle')})` : text;
       return `<li data-id="${id}"><kbd>${key}</kbd><span>${label}</span></li>`;
     }).join('')}</ul>`;

@@ -128,7 +128,7 @@ impl Game {
 
     fn frozen(&self) -> bool {
         let Some(s) = &self.cur else { return true };
-        let cards_pause = self.local.is_some() && s.me.as_ref().is_some_and(|m| !m.cards.is_empty());
+        let cards_pause = self.local.as_ref().is_some_and(|w| w.pause_on_cards) && s.me.as_ref().is_some_and(|m| !m.cards.is_empty());
         s.over || cards_pause || self.my_snap().is_none_or(|p| p.downed)
     }
 
