@@ -266,6 +266,10 @@ pub struct Snapshot {
     pub exit_timer: f32,
     /// Current enemy strength multiplier (HUD "danger").
     pub mult: f32,
+    /// Map event (EVT_*), seconds left (warning included), wind angle.
+    pub event: u8,
+    pub event_t: f32,
+    pub event_dir: f32,
     /// (kind, hp, max hp)
     pub boss: Option<(u8, f32, f32)>,
     pub players: Vec<SnapPlayer>,
@@ -331,6 +335,9 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
     w.u8(u8f(world.altar / BOSS_TELEPORT_DELAY));
     w.f32(world.exit_timer.max(0.0));
     w.f32(world.mult());
+    w.u8(world.event);
+    w.f32(world.event_t);
+    w.f32(world.event_dir);
     match world.boss() {
         Some(b) => {
             w.u8(1);
@@ -402,7 +409,8 @@ pub fn encode_snapshot(world: &World, me: Option<usize>) -> Vec<u8> {
             w.q(h.r);
         } else {
             w.qv(h.pos);
-            w.q(h.r);
+            // A vine that is only marked so far travels with a negative radius.
+            w.q(if h.kind == crate::content::H_VINE && h.life > crate::config::VINE_BIND { -h.r } else { h.r });
         }
     }
     let pk: Vec<_> = world.pickups.iter().filter(|k| seen(k.pos)).collect();
@@ -516,6 +524,7 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
     let altar = r.u8()? as f32 / 255.0;
     let exit_timer = r.f32()?;
     let mult = r.f32()?;
+    let (event, event_t, event_dir) = (r.u8()?, r.f32()?, r.f32()?);
     let boss = if r.u8()? == 1 {
         Some((r.u8()?, r.f32()?, r.f32()?))
     } else {
@@ -728,6 +737,9 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
         altar,
         exit_timer,
         mult,
+        event,
+        event_t,
+        event_dir,
         boss,
         players,
         enemies,

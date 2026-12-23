@@ -195,6 +195,40 @@ pub const SPIT_MAX_AIMING: usize = 2;
 pub const SPIT_STAGGER: f32 = 0.4;
 pub const SPITTER_CAP: usize = 3;
 pub const SPITTER_CAP_PER_PLAYER: usize = 1;
+/// Map events (DESIGN-v7): first one this long into a field, then every EVENT_GAP seconds;
+/// a warning of EVENT_WARN, then EVENT_LEN of event.
+pub const EVENT_FIRST: f32 = 45.0;
+pub const EVENT_GAP: (f32, f32) = (70.0, 100.0);
+pub const EVENT_WARN: f32 = 3.0;
+pub const EVENT_LEN: f32 = 22.0;
+pub const VINE_EVERY: f32 = 2.5;
+pub const VINE_TELL: f32 = 1.0;
+pub const VINE_BIND: f32 = 1.5;
+pub const VINE_RADIUS: f32 = 2.2;
+pub const VINE_DMG: f32 = 8.0;
+pub const SAND_POOLS: usize = 6;
+pub const SAND_POOLS_PER_PLAYER: usize = 2;
+pub const SAND_RADIUS: f32 = 3.5;
+/// Run speed and jump inside quicksand, and the pull toward its centre (m/s²).
+pub const SAND_SPEED: f32 = 0.35;
+pub const SAND_JUMP: f32 = 0.5;
+pub const SAND_PULL: f32 = 6.0;
+pub const TORNADO_RADIUS: f32 = 2.6;
+pub const TORNADO_SPEED: f32 = 3.5;
+pub const TORNADO_DMG: f32 = 6.0;
+/// Damage to enemies caught in a tornado, every half second.
+pub const TORNADO_ENEMY_DMG: f32 = 30.0;
+/// Upward speed a tornado throws a player with (stays under the server's 25 m height clamp).
+pub const TORNADO_LIFT: f32 = 15.0;
+/// Sandstorm wind push (m/s²) and spawn boost; coins for each living player when it ends.
+pub const WIND_PUSH: f32 = 7.0;
+pub const STORM_SPAWN: f32 = 1.25;
+pub const STORM_REWARD: u32 = 25;
+/// Ground grip during a blizzard (1 = normal friction).
+pub const BLIZZARD_GRIP: f32 = 0.25;
+pub const GOLD_RAIN_TIME: f32 = 11.0;
+pub const GOLD_RAIN_EVERY: f32 = 0.3;
+pub const GOLD_RAIN_VALUE: f32 = 2.0;
 /// Water never gets deeper than this (wading only: no swimming, no getting stuck on river banks).
 pub const MAX_WATER_DEPTH: f32 = 0.55;
 pub const DIFFICULTIES: [Difficulty; 4] = [

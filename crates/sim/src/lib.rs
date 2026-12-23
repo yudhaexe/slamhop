@@ -2,6 +2,7 @@
 pub mod combat;
 pub mod config;
 pub mod content;
+pub mod events;
 pub mod map;
 pub mod math;
 pub mod movement;

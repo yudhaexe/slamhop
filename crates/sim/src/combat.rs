@@ -1280,6 +1280,52 @@ impl World {
                         fires.push((h.hit as usize, h.pos, h.r, h.dmg));
                     }
                 }
+                H_VINE => {
+                    if h.life < VINE_BIND {
+                        // Erupts once: hits whoever still stands in it; binds enemies while it lasts.
+                        if h.hit & 0x80 == 0 {
+                            h.hit |= 0x80;
+                            for (pid, p) in self.players.iter().enumerate() {
+                                if p.alive() && p.pos.dist_flat(h.pos) < h.r && p.pos.y - h.pos.y < 2.0 {
+                                    hits.push(pid);
+                                }
+                            }
+                        }
+                        h.t -= dt;
+                        if h.t <= 0.0 {
+                            h.t = 0.5;
+                            slows.push((h.pos, h.r));
+                        }
+                    }
+                }
+                H_SAND => {
+                    h.t -= dt;
+                    if h.t <= 0.0 {
+                        h.t = 0.5;
+                        slows.push((h.pos, h.r));
+                    }
+                }
+                H_TORNADO => {
+                    // Drifts after the nearest living player, weaving side to side.
+                    let near = self.players.iter().enumerate().filter(|(_, p)| p.alive()).min_by(|a, b| a.1.pos.dist2_flat(h.pos).total_cmp(&b.1.pos.dist2_flat(h.pos))).map(|(i, p)| (i, p.pos));
+                    if let Some((pid, tp)) = near {
+                        let d = (tp - h.pos).flat().norm();
+                        let weave = v3(-d.z, 0.0, d.x) * (h.life * 1.7).sin() * 0.7;
+                        h.pos += (d + weave).norm() * TORNADO_SPEED * dt;
+                        h.pos.y = self.map.height(h.pos.x, h.pos.z);
+                        h.t -= dt;
+                        if h.t <= 0.0 {
+                            h.t = 0.5;
+                            for (i, p) in self.players.iter().enumerate() {
+                                if p.alive() && p.pos.dist_flat(h.pos) < h.r + PLAYER_RADIUS {
+                                    hits.push(i);
+                                }
+                            }
+                            // Enemies it sweeps up get shredded; the nearest player gets the credit.
+                            fires.push((pid, h.pos, h.r + 0.6, TORNADO_ENEMY_DMG));
+                        }
+                    }
+                }
                 H_POISON | H_PEEL => {
                     h.t -= dt;
                     if h.t <= 0.0 {
@@ -1410,7 +1456,8 @@ impl World {
         let mins = self.stage_time / 60.0;
         let pf = 1.0 + SPAWN_PLAYER_FACTOR * (n - 1.0);
         let d = self.difficulty();
-        let rate = (SPAWN_RATE + SPAWN_RATE_PER_MIN * mins) * pf * (1.0 + 0.15 * self.stage as f32) * d.spawn;
+        let storm = if self.event == EVT_SANDSTORM && self.event_active() { STORM_SPAWN } else { 1.0 };
+        let rate = (SPAWN_RATE + SPAWN_RATE_PER_MIN * mins) * pf * (1.0 + 0.15 * self.stage as f32) * d.spawn * storm;
         let cap = (((ALIVE_BASE + ALIVE_PER_PLAYER * (n - 1.0) + ALIVE_PER_STAGE * self.stage as f32 + mins * 8.0) * d.spawn) as usize).min(ALIVE_MAX);
         let elite_chance = ((0.02 + mins * 0.01 + self.stage as f32 * 0.04) * (1.0 + d.elite)).min(ELITE_MAX);
         self.spawn_acc += rate * dt;

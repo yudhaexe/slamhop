@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use sim::config::*;
 use sim::map::{self, Map};
+use sim::content::{EVT_BLIZZARD, EVT_NONE, EVT_SANDSTORM, H_SAND, H_TORNADO, H_VINE};
 use sim::math::{v3, V3};
 use sim::movement::{self, Body, Input};
 use sim::net::{decode_s2c, encode_c2s, encode_snapshot, Snapshot, C2S, S2C};
@@ -145,7 +146,51 @@ impl Game {
                 self.body.vel.y = 0.0;
             }
         } else {
-            movement::steer(&mut self.body, &self.input, dt, speed, &self.map);
+            // Map events act on the body here (the server only sees positions): bound by vines,
+            // bogged in quicksand, thrown by tornadoes, pushed by the sandstorm, sliding on snow.
+            let (mut speed_k, mut jump_k, mut push, mut fling) = (1.0f32, 1.0f32, V3::ZERO, None);
+            let mut bound = false;
+            self.body.grip = 1.0;
+            if let Some(s) = &self.cur {
+                let p = self.body.pos;
+                for h in &s.hazards {
+                    let d = p.dist_flat(h.pos);
+                    match h.kind {
+                        H_VINE if h.r > 0.0 && d < h.r && p.y - h.pos.y < 2.0 => bound = true,
+                        H_SAND if d < h.r && p.y - h.pos.y < 1.0 => {
+                            speed_k = speed_k.min(SAND_SPEED);
+                            jump_k = SAND_JUMP;
+                            push += (h.pos - p).flat().norm() * SAND_PULL;
+                        }
+                        H_TORNADO if d < h.r + PLAYER_RADIUS => fling = Some((p - h.pos).flat().norm()),
+                        _ => {}
+                    }
+                }
+                if s.event != EVT_NONE && s.event_t <= EVENT_LEN {
+                    match s.event {
+                        EVT_SANDSTORM => push += v3(s.event_dir.cos(), 0.0, s.event_dir.sin()) * WIND_PUSH,
+                        EVT_BLIZZARD => self.body.grip = BLIZZARD_GRIP,
+                        _ => {}
+                    }
+                }
+            }
+            self.body.jump_mult *= jump_k;
+            movement::steer(&mut self.body, &self.input, dt, speed * speed_k, &self.map);
+            let b = &mut self.body;
+            b.vel.x += push.x * dt;
+            b.vel.z += push.z * dt;
+            if bound && b.dodge_t <= 0.0 {
+                // A dodge roll breaks free; otherwise only jumping in place.
+                b.vel.x = 0.0;
+                b.vel.z = 0.0;
+            }
+            if let Some(out) = fling {
+                if b.vel.y < TORNADO_LIFT * 0.5 {
+                    let side = v3(-out.z, 0.0, out.x);
+                    b.vel = v3(0.0, TORNADO_LIFT, 0.0) + (out + side).norm() * 9.0;
+                    b.on_ground = false;
+                }
+            }
         }
         let b = &self.body;
         let stick = b.on_ground && b.vel.y < 0.5;
@@ -318,6 +363,13 @@ impl Game {
             let me = me as usize;
             w.players[me].xp += w.xp_needed(me);
             w.players[me].hp = w.players[me].stats.max_hp;
+        }
+    }
+    /// Offline-only test helper: a fresh field of `biome` with its next event due now. No effect online.
+    pub fn cheat_event(&mut self, biome: u8) {
+        if let Some(w) = &mut self.local {
+            w.new_field(biome);
+            w.event_next = 0.0;
         }
     }
     /// Offline-only test helper: 5000 gold and a fresh slot shrine at your feet. No effect online.
@@ -522,7 +574,7 @@ impl Game {
             .map_or(-1, |x| x.kind as i32);
         let _ = write!(
             j,
-            r#"{{"me":{},"time":{:.2},"stageTime":{:.2},"started":{},"over":{},"phase":{},"stage":{},"biome":{},"score":{},"kills":{},"bosses":{},"bossWarn":{:.2},"bossIn":{},"diff":{},"altarReady":{},"altar":{:.2},"exit":{:.2},"mult":{:.2},"speed":{:.2},"swimming":{},"nearChest":{},"nearChestCost":{},"nearShrine":{},"#,
+            r#"{{"me":{},"time":{:.2},"stageTime":{:.2},"started":{},"over":{},"phase":{},"stage":{},"biome":{},"score":{},"kills":{},"bosses":{},"bossWarn":{:.2},"bossIn":{},"diff":{},"altarReady":{},"altar":{:.2},"exit":{:.2},"mult":{:.2},"event":[{},{:.2},{:.3}],"speed":{:.2},"swimming":{},"nearChest":{},"nearChestCost":{},"nearShrine":{},"#,
             self.me.map_or(-1, |m| m as i32),
             s.time,
             s.stage_time,
@@ -541,6 +593,9 @@ impl Game {
             s.altar,
             s.exit_timer,
             s.mult,
+            s.event,
+            s.event_t,
+            s.event_dir,
             self.body.vel.len_flat(),
             self.body.swimming,
             near_chest,

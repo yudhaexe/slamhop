@@ -55,6 +55,8 @@ pub mod ev {
     pub const MINIBOSS: u8 = 33;
     /// Anti-cheat Guardian falls from the sky (a = landing spot).
     pub const PUNISH: u8 = 36;
+    /// A map event is coming (v = EVT_*); it starts after EVENT_WARN.
+    pub const MAP_EVENT: u8 = 37;
     /// Swarm rolled: b.x = tier (0 E .. 7 SSR), b.y = enemy kind; it arrives SWARM_REVEAL later.
     pub const SWARM_ROLL: u8 = 34;
     /// Swarm wave cleared: b.x = tier, v = gold given to each player.
@@ -436,6 +438,12 @@ pub struct World {
     pub next_boss: u8,
     /// Shared gap between ranged shots, so spitters never volley together.
     pub ranged_cd: f32,
+    /// Map event (EVT_*), seconds left of it (warning included), until the next one, wind angle, and a repeat timer.
+    pub event: u8,
+    pub event_t: f32,
+    pub event_next: f32,
+    pub event_dir: f32,
+    pub event_tick: f32,
     pub boss_warn: f32,
     /// Seconds into the boss-call countdown (teleport at BOSS_TELEPORT_DELAY).
     pub altar: f32,
@@ -521,7 +529,7 @@ impl World {
     pub fn new(seed: u32) -> World {
         let mut rng = Rng(seed | 1);
         let map_seed = rng.next_u32();
-        let biome = rng.below(map::BIOME_COUNT as usize) as u8;
+        let biome = map::FIELD_BIOMES[rng.below(map::FIELD_BIOMES.len())];
         let map = Map::new(map_seed, biome);
         World {
             nav: Nav::new(&map),
@@ -545,6 +553,11 @@ impl World {
             bosses_killed: 0,
             next_boss: GOLEM,
             ranged_cd: 0.0,
+            event: EVT_NONE,
+            event_t: 0.0,
+            event_next: EVENT_FIRST,
+            event_dir: 0.0,
+            event_tick: 0.0,
             boss_warn: 0.0,
             altar: 0.0,
             greed: 0.0,
@@ -989,6 +1002,7 @@ impl World {
         if !self.punished {
             self.director(dt);
             self.update_stage(dt);
+            self.update_event(dt);
         }
         self.levels();
         self.cleanup();
@@ -1280,6 +1294,7 @@ impl World {
 
     /// Fresh field contents: chests and shrines at random spots.
     fn populate_field(&mut self) {
+        self.reset_event();
         self.chests.clear();
         self.shrines.clear();
         let want = CHESTS_BASE + CHESTS_PER_PLAYER * self.active_count().saturating_sub(1);
@@ -1317,6 +1332,14 @@ impl World {
             });
         }
         self.chest_timer = self.rng.range(CHEST_RESPAWN.0, CHEST_RESPAWN.1);
+    }
+
+    /// A fresh field of `biome` (tests and debug tools).
+    pub fn new_field(&mut self, biome: u8) {
+        let seed = self.rng.next_u32();
+        self.switch_map(Map::new(seed, biome), 3.0);
+        self.phase = PHASE_FIELD;
+        self.populate_field();
     }
 
     /// Swap the map and move every player onto it around `center` at `radius`.
@@ -1404,7 +1427,7 @@ impl World {
     fn next_stage(&mut self) {
         self.stage += 1;
         let seed = self.rng.next_u32();
-        let biome = self.rng.below(map::BIOME_COUNT as usize) as u8;
+        let biome = map::FIELD_BIOMES[self.rng.below(map::FIELD_BIOMES.len())];
         self.switch_map(Map::new(seed, biome), 3.0);
         self.phase = PHASE_FIELD;
         self.stage_time = 0.0;

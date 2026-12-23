@@ -157,6 +157,18 @@ export const DIFFICULTIES = ['Easy', 'Normal', 'Hard', 'Hardcore'];
 export const LASER_WIDTH = 0.9;
 export const MINI_BOSSES = { 8: { name: 'Prism Sentinel', tip: t('4 laser lintas map: menjauh dari garis merah atau lompat', '4 map-wide lasers: move off the red lines or jump') } };
 export const COMBO_TIERS = [[10, 1.25], [25, 1.5], [50, 2], [100, 3]];
+/** Map events (sim EVT_*): name, tip. Index = event id. */
+export const MAP_EVENTS = [
+  null,
+  [t('Akar Penjerat', 'Binding Vines'), t('Lingkaran hijau = akar akan muncul. Lari atau dodge keluar!', 'Green circle = vines erupt. Run or dodge out!')],
+  [t('Lumpur Hisap', 'Quicksand'), t('Hindari kolam coklat; pancing musuh ke sana', 'Avoid the brown pools; lure enemies in')],
+  [t('Tornado', 'Tornado'), t('Kena = terlempar (pakai glider!). Pancing ke gerombolan musuh', 'Touch = thrown up (glide!). Lure it into the horde')],
+  [t('Badai Pasir', 'Sandstorm'), t('Pandangan pendek, angin mendorong. Bertahan = +25 koin', 'Short sight, wind pushes. Survive = +25 coins')],
+  [t('Badai Salju', 'Blizzard'), t('Tanah licin, musuh melambat', 'Slippery ground, enemies slowed')],
+  [t('Hujan Emas', 'Gold Rain'), t('Koin berjatuhan di sekitar, kumpulkan!', 'Coins rain around you, grab them!')],
+];
+/** Seconds of event after its warning (sim EVENT_LEN). */
+export const EVENT_LEN = 22;
 /** Combo needed for each rank E..SSR (RANKS). */
 export const COMBO_RANKS = [3, 10, 25, 40, 60, 100, 150, 250];
 
@@ -170,5 +182,5 @@ export const EV = {
   HIT: 0, CRIT: 1, KILL: 2, CHAIN: 3, NOVA: 4, SLAM: 5, LEVEL: 6, BOSS_WARN: 7, BOSS_SPAWN: 8, BOSS_DEAD: 9,
   CHEST: 10, SHRINE: 11, HURT: 12, REVIVE: 13, EXPLODE: 14, GAME_OVER: 15, DOWNED: 16, SWARM: 17, PICKUP: 18,
   RING: 19, TELEPORT: 20, ALTAR: 21, STRIKE: 23, STAGE_CLEAR: 24, CHALLENGE: 25, METEOR: 26, DODGE: 27,
-  SLOT: 28, COMBO: 29, COMBO_END: 30, CURSE: 31, LASER: 32, MINIBOSS: 33, SWARM_ROLL: 34, SWARM_CLEAR: 35, PUNISH: 36,
+  SLOT: 28, COMBO: 29, COMBO_END: 30, CURSE: 31, LASER: 32, MINIBOSS: 33, SWARM_ROLL: 34, SWARM_CLEAR: 35, PUNISH: 36, MAP_EVENT: 37,
 };

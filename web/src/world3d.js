@@ -12,6 +12,8 @@ export const BIOMES = [
   { name: t('Ngarai Merah', 'Red Canyon'), sky: 0xf4c992, fog: [70, 190], grass: [0xd98a4a, 0xc97a3c], top: 0xeab06e, cliff: 0xa4532e, sand: 0xf0d49a, water: [0x1e7fb8, 0x7fe3e8], trees: ['tree_round'] },
   { name: t('Rawa Kabut', 'Misty Swamp'), sky: 0x9fb59a, fog: [30, 120], grass: [0x5f7d3b, 0x4f6c31], top: 0x7c9446, cliff: 0x5d5546, sand: 0x7a6a45, water: [0x2f5d4a, 0x7fb59a], trees: ['tree_swamp'] },
   { name: t('Arena Boss', 'Boss Arena'), sky: 0x2b2140, fog: [40, 110], grass: [0x8b8f9c, 0x7b7f8c], top: 0x9aa0ad, cliff: 0x5a5d68, sand: 0x6c6f7a, water: [0x3a2a6a, 0x9a7aff], trees: [] },
+  { name: t('Gurun Pasir', 'Sand Desert'), sky: 0xf6dca0, fog: [70, 200], grass: [0xe8c77a, 0xdcb868], top: 0xf2d48c, cliff: 0xc08a4a, sand: 0xf4e2b0, water: [0x1f9fb8, 0x8fe8e0], trees: ['tree_swamp'] },
+  { name: t('Tundra Salju', 'Snow Tundra'), sky: 0xcfe2f2, fog: [50, 160], grass: [0xeef4fa, 0xdde8f2], top: 0xffffff, cliff: 0x8a96a6, sand: 0xc8d8e6, water: [0x6fa8d0, 0xcff0ff], trees: ['tree_pine'] },
 ];
 export const ARENA = 3;
 
@@ -93,6 +95,17 @@ vec3 decalLight(vec3 col) {
       float edge = 1.0 - smoothstep(0.0, 0.22, abs(dist - d.z + 0.1));
       float fill = step(dist, d.z * p) * 0.6;
       col = mix(col, vec3(4.0, 0.15, 0.2), clamp(edge + fill, 0.0, 1.0));
+    } else if (type == 7.0) {
+      // Vine about to erupt: green ring + pulsing fill.
+      float edge = 1.0 - smoothstep(0.0, 0.2, abs(dist - d.z + 0.1));
+      float in_ = (1.0 - smoothstep(d.z - 0.2, d.z, dist)) * (0.3 + 0.25 * sin(uDecalT * 14.0));
+      col = mix(col, vec3(0.5, 2.6, 0.3), clamp(edge + in_, 0.0, 1.0));
+    } else if (type == 8.0) {
+      // Quicksand: dark wet sand with a slow swirl.
+      float in_ = 1.0 - smoothstep(d.z * 0.8, d.z, dist);
+      vec2 o = vDecalW.xz - d.xy;
+      float sw = 0.5 + 0.5 * sin(atan(o.y, o.x) * 3.0 + dist * 2.2 - uDecalT * 1.6);
+      col = mix(col, vec3(0.32, 0.22, 0.1) * (0.7 + 0.4 * sw), in_ * 0.85);
     } else if (type == 4.0) {
       float in_ = 1.0 - smoothstep(d.z * 0.7, d.z, dist);
       col = mix(col, vec3(0.45, 1.6, 0.35), in_ * 0.35);

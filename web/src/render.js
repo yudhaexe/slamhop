@@ -6,7 +6,7 @@ import { bakeParts } from './bake.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ENEMY_MODELS, FLYERS, PLAYER_COLORS, EV, AFFIXES, SHRINES, CHEST_TIERS, GOLEM_TINT, BOSS_FAN_SPREAD, markLines } from './content.js';
+import { ENEMY_MODELS, FLYERS, PLAYER_COLORS, EV, AFFIXES, SHRINES, CHEST_TIERS, GOLEM_TINT, BOSS_FAN_SPREAD, markLines, EVENT_LEN } from './content.js';
 import { World3D, BIOMES } from './world3d.js';
 import { rig, Animator, applyPose, InstancedRig } from './anim.js';
 import { Fx } from './fx.js';
@@ -71,9 +71,10 @@ const tmpQ = new THREE.Quaternion();
 const tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
-const tmpC = new THREE.Color();
+const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
 const WHITE = new THREE.Color(1, 1, 1);
 const C_SMOKE = new THREE.Color(0x5a524c), C_GAS = new THREE.Color(0x7fd84a), C_SPIT = new THREE.Color(0x9dff3a).multiplyScalar(2.5), C_SPIT_END = new THREE.Color(0x3a8a1a);
+const C_MUD = new THREE.Color(0x6a5030), C_DUST = new THREE.Color(0xa89870);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const tmpD = new THREE.Vector3();
 
@@ -282,6 +283,10 @@ export class Renderer {
     this.spits = new Pool(new THREE.IcosahedronGeometry(0.4, 0), glow(0x9dff3a), 200, s);
     // Shockwave rings and root/meteor/poison areas are terrain decals (world3d); these are the 3D parts.
     this.ringSparks = new Pool(new THREE.BoxGeometry(0.35, 0.5, 0.35), additive(0xff9a3a, 0.9), 900, s);
+    // Map event props: tornado funnels (two counter-spinning layers) and vine tendrils.
+    this.tornados = new Pool(new THREE.CylinderGeometry(3.2, 0.5, 13, 14, 4, true).translate(0, 6.5, 0), new THREE.MeshLambertMaterial({ color: 0xbfae8a, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), 8, s);
+    this.tornadoCore = new Pool(new THREE.CylinderGeometry(2.0, 0.35, 12, 10, 3, true).translate(0, 6, 0), new THREE.MeshLambertMaterial({ color: 0x8a7a60, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }), 8, s);
+    this.vines = new Pool(new THREE.ConeGeometry(0.18, 1.9, 5), new THREE.MeshLambertMaterial({ color: 0x3f8a2a, flatShading: true }), 240, s, true);
     this.spikes = new Pool(new THREE.ConeGeometry(0.25, 1.6, 4), new THREE.MeshLambertMaterial({ color: 0x6b4a2a, flatShading: true }), 160, s, true);
     this.flames = new Pool(new THREE.BoxGeometry(0.5, 0.8, 0.5), additive(0xff8a2a, 0.85), 400, s);
     this.shards = new Pool(new THREE.TetrahedronGeometry(0.22), glow(0xa8f4ff), 400, s);
@@ -344,6 +349,7 @@ export class Renderer {
   /** Rebuild map visuals (call when the simulation's map changes). Returns biome info. */
   setMap(game) {
     const b = this.world.build(game);
+    this.biome = b;
     this.scene.fog.color.setHex(b.sky);
     this.scene.fog.near = b.fog[0];
     this.scene.fog.far = b.fog[1];
@@ -402,6 +408,21 @@ export class Renderer {
     p.root.position.set(x, y, z);
     p.root.rotation.y = yaw;
     applyPose(p.rig, p.anim.update(dt, state, speed, impact));
+  }
+
+  /** Sandstorm / blizzard: fog closes in and takes the storm's colour, then eases back. */
+  weather(hud, dt) {
+    const b = this.biome;
+    if (!b || !this.scene.fog) return;
+    const [ev, left] = hud?.event ?? [0, 0];
+    const storm = (ev === 4 || ev === 5) && left <= EVENT_LEN ? 1 : 0;
+    this.storm = (this.storm ?? 0) + (storm - (this.storm ?? 0)) * Math.min(1, dt * 1.5);
+    const k = this.storm;
+    const fog = this.scene.fog;
+    fog.near = b.fog[0] + (6 - b.fog[0]) * k;
+    fog.far = b.fog[1] + (45 - b.fog[1]) * k;
+    tmpC.setHex(b.sky).lerp(tmpC2.setHex(ev === 5 ? 0xeef4ff : 0xd8b878), k);
+    fog.color.copy(tmpC);
   }
 
   /** Short-lived meshes for one-off effects. */
@@ -524,6 +545,7 @@ export class Renderer {
     const t = this.time;
     const hud = view.hud;
     this.world.update(t, hud, this.camera, view.me);
+    this.weather(hud, dt);
 
     // Local + remote players.
     const live = new Set();
@@ -646,7 +668,7 @@ export class Renderer {
     // Hazards.
     this.spits.begin(); this.ringSparks.begin(); this.spikes.begin(); this.flames.begin();
     this.meteors.begin(); this.meteorGlow.begin(); this.laserWarn.begin(); this.laserCore.begin(); this.laserGlow.begin();
-    this.markLane.begin(); this.markRing.begin(); this.peels.begin();
+    this.markLane.begin(); this.markRing.begin(); this.peels.begin(); this.tornados.begin(); this.tornadoCore.begin(); this.vines.begin();
     const hz = view.hazards;
     const gh = view.height ?? (() => 0);
     const decals = [];
@@ -723,6 +745,21 @@ export class Renderer {
             this.markLane.add(cx, gh(cx, cz) + 0.15, cz, -a, r, 0.12, w, tmpC);
           }
         }
+      } else if (kind === 10) {
+        // Vine: green marker first (r < 0), then tendrils whip up and hold.
+        if (r < 0) decals.push([x, z, -r, 7]);
+        else for (let s = 0; s < 9; s++) {
+          const a = s * 0.7 + x, d = 0.3 + (s % 3) * 0.6;
+          this.vines.add(x + Math.cos(a) * d, gh(x, z) + 0.7, z + Math.sin(a) * d, a, 1, 1 + 0.15 * Math.sin(t * 6 + s), 1, WHITE, 0.25 * Math.sin(t * 3 + s));
+        }
+      } else if (kind === 11) {
+        decals.push([x, z, r, 8]);
+        if (Math.random() < 2 * dt) this.vfx.smoke(x, gh(x, z) + 0.2, z, 1, C_MUD, 0.3, { spread: r * 0.6, rise: 0.15, life: 1.4, a: 0.3 });
+      } else if (kind === 12) {
+        const g = gh(x, z);
+        this.tornados.add(x, g, z, t * 5, 1, 1 + 0.05 * Math.sin(t * 7), 1);
+        this.tornadoCore.add(x, g, z, -t * 8, 1);
+        if (Math.random() < 20 * dt) this.vfx.smoke(x, g + 0.5, z, 1, C_DUST, 0.5, { spread: 2.5, rise: 3, life: 1.2, a: 0.5 });
       } else if (kind === 9) {
         // Banana peel: one or two peels on the ground, sized to the slip zone.
         this.peels.add(x, gh(x, z) + 0.08, z, x * 7.1 + z, Math.max(0.8, r * 0.7));
@@ -736,7 +773,7 @@ export class Renderer {
     this.world.setDecals(decals, t);
     this.spits.end(); this.ringSparks.end(); this.spikes.end(); this.flames.end();
     this.meteors.end(); this.meteorGlow.end(); this.laserWarn.end(); this.laserCore.end(); this.laserGlow.end();
-    this.markLane.end(); this.markRing.end(); this.peels.end();
+    this.markLane.end(); this.markRing.end(); this.peels.end(); this.tornados.end(); this.tornadoCore.end(); this.vines.end();
 
     // Pickups.
     this.gems.begin(); this.gemHalo.begin(); this.coins.begin(); this.hearts.begin(); this.magnets.begin();

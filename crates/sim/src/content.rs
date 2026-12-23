@@ -293,6 +293,20 @@ pub const H_LASER: u8 = 7;
 pub const H_MARK: u8 = 8;
 /// Banana peel on the ground: enemies on it slip (slowed) and take damage every half second.
 pub const H_PEEL: u8 = 9;
+/// Map event hazards (DESIGN-v7). Vine: marked for VINE_TELL, then binds for VINE_BIND
+/// (snapshot r < 0 while only marked). Sand: quicksand pool. Tornado: roams after players.
+pub const H_VINE: u8 = 10;
+pub const H_SAND: u8 = 11;
+pub const H_TORNADO: u8 = 12;
+
+// ---- map events ----
+pub const EVT_NONE: u8 = 0;
+pub const EVT_VINES: u8 = 1;
+pub const EVT_QUICKSAND: u8 = 2;
+pub const EVT_TORNADO: u8 = 3;
+pub const EVT_SANDSTORM: u8 = 4;
+pub const EVT_BLIZZARD: u8 = 5;
+pub const EVT_GOLD: u8 = 6;
 pub const K_XP: u8 = 0;
 pub const K_COIN: u8 = 1;
 pub const K_HEAL: u8 = 2;

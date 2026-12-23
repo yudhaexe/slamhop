@@ -48,6 +48,8 @@ pub struct Body {
     pub dodges: u32,
     /// Glider open (jump held while falling from height).
     pub gliding: bool,
+    /// Ground grip (1 normal; a blizzard makes it slippery). Set by the owner each frame.
+    pub grip: f32,
     dodge_dir: V3,
     prev_dodge: bool,
     ground_time: f32,
@@ -74,6 +76,7 @@ impl Body {
             dodge_t: 0.0,
             dodges: 0,
             gliding: false,
+            grip: 1.0,
             dodge_dir: V3::ZERO,
             prev_dodge: false,
             ground_time: 1.0,
@@ -223,9 +226,9 @@ pub fn steer(b: &mut Body, inp: &Input, dt: f32, speed_mult: f32, map: &Map) {
         } else {
             // Bunny hop: no friction during the first moments after landing.
             if b.ground_time > BHOP_WINDOW {
-                friction(&mut b.vel, FRICTION, dt);
+                friction(&mut b.vel, FRICTION * b.grip, dt);
             }
-            accelerate(&mut b.vel, wish, run, GROUND_ACCEL, dt);
+            accelerate(&mut b.vel, wish, run, GROUND_ACCEL * (0.5 + 0.5 * b.grip), dt);
         }
         if b.jump_buffer > 0.0 || inp.jump {
             b.vel.y = b.vel.y.max(0.0) + JUMP_SPEED * b.jump_mult;

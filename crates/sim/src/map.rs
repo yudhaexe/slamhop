@@ -12,7 +12,10 @@ pub const FOREST: u8 = 0;
 pub const CANYON: u8 = 1;
 pub const SWAMP: u8 = 2;
 pub const ARENA: u8 = 3;
-pub const BIOME_COUNT: u8 = 3;
+pub const DESERT: u8 = 4;
+pub const TUNDRA: u8 = 5;
+/// Stage fields (the arena is not one of them).
+pub const FIELD_BIOMES: [u8; 5] = [FOREST, CANYON, SWAMP, DESERT, TUNDRA];
 
 pub const FIELD_RADIUS: f32 = 110.0;
 pub const ARENA_RADIUS: f32 = 40.0;
@@ -60,13 +63,17 @@ struct Biome {
     river: f32,
 }
 
-const BIOMES: [Biome; 3] = [
+const BIOMES: [Biome; 5] = [
     // Forest: rolling hills, river, dense trees.
     Biome { amp: 15.0, step: 3.5, terrace: 0.55, water_q: 0.16, trees: 320, rocks: 35, river: 3.0 },
     // Canyon: tall plateaus with ramps, dry ravine, few trees.
     Biome { amp: 24.0, step: 5.0, terrace: 0.85, water_q: 0.06, trees: 90, rocks: 60, river: 5.0 },
     // Swamp: low and wet, many shallow pools.
     Biome { amp: 8.0, step: 2.0, terrace: 0.3, water_q: 0.34, trees: 240, rocks: 20, river: 1.5 },
+    // Desert: long low dunes, nearly dry, a few dead trees.
+    Biome { amp: 11.0, step: 2.5, terrace: 0.15, water_q: 0.02, trees: 35, rocks: 45, river: 0.6 },
+    // Tundra: snowy hills, frozen lakes, pines.
+    Biome { amp: 14.0, step: 3.0, terrace: 0.45, water_q: 0.12, trees: 220, rocks: 40, river: 2.0 },
 ];
 
 pub struct Map {
@@ -147,7 +154,11 @@ impl Map {
     }
 
     fn build_field(&mut self) {
-        let b = &BIOMES[(self.biome % BIOME_COUNT) as usize];
+        let b = &BIOMES[match self.biome {
+            DESERT => 3,
+            TUNDRA => 4,
+            k => (k % 3) as usize,
+        }];
         let seed = self.seed;
         let mut rng = Rng(seed | 1);
         let (ra, rf, rp, ro) = (rng.range(15.0, 35.0), rng.range(22.0, 40.0), rng.range(0.0, std::f32::consts::TAU), rng.range(-40.0, 40.0));

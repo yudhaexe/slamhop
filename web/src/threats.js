@@ -36,6 +36,11 @@ export class Threats {
           const a = hz[i + 2], s = Math.sin(a), c = Math.cos(a);
           const off = Math.min(Math.abs(-dx * s + dz * c), Math.abs(-dx * c - dz * s));
           if (off > LASER_WIDTH + 3) continue;
+        } else if (kind === 10) {
+          // Vine about to erupt under you (r < 0 while marked).
+          if (r >= 0 || Math.hypot(dx, dz) > -r + 1.5) continue;
+        } else if (kind === 12) {
+          if (Math.hypot(dx, dz) > 14) continue;
         } else if (kind === 8) {
           // Boss telegraph: warn when inside its reach (ring or lanes), point at the boss.
           if (Math.hypot(dx, dz) > r + 2) continue;

@@ -1,5 +1,5 @@
 // DOM HUD: bars, loadout with locked slots, cards + reroll, altar guide, minimap, banners, damage numbers.
-import { BOSS_MODS, EVOLUTIONS, CHEST_TIERS, RANKS, KILL_RANKS, ENEMY_NAMES, DIFFICULTIES, MINI_BOSSES, WEAPONS, TOMES, RARITY, BOSS_NAMES, BOSS_TIPS, EV, PLAYER_COLORS, SHRINES, BLESSINGS, BOSS_TELEPORT_DELAY, RARITY_CHANCE, CHEST_LUCK, CHEST_PITY, CHEST_JACKPOT, SLOT_COST, SLOT_SPINS, SLOT_SYMBOLS, COMBO_TIERS, COMBO_RANKS } from './content.js';
+import { BOSS_MODS, EVOLUTIONS, CHEST_TIERS, RANKS, KILL_RANKS, ENEMY_NAMES, DIFFICULTIES, MINI_BOSSES, WEAPONS, TOMES, RARITY, BOSS_NAMES, BOSS_TIPS, EV, PLAYER_COLORS, SHRINES, BLESSINGS, BOSS_TELEPORT_DELAY, RARITY_CHANCE, CHEST_LUCK, CHEST_PITY, CHEST_JACKPOT, SLOT_COST, SLOT_SPINS, SLOT_SYMBOLS, COMBO_TIERS, COMBO_RANKS, MAP_EVENTS, EVENT_LEN } from './content.js';
 import { sfx } from './sfx.js';
 import { t } from './i18n.js';
 
@@ -71,7 +71,10 @@ export class Hud {
     }
     // Run clock: never resets between stages (the boss clock is the "Boss dalam" line).
     $('timer').textContent = fmtTime(h.time);
-    $('stageinfo').textContent = `${h.phase === 1 ? t('Arena Boss', 'Boss Arena') : `Stage ${h.stage + 1} · ${this.biome?.name ?? ''}`} · ${DIFFICULTIES[h.diff] ?? ''} · ${t('Bahaya', 'Danger')} ×${h.mult.toFixed(2)}`;
+    const [evk, evt] = h.event ?? [0, 0];
+    const evName = MAP_EVENTS[evk]?.[0];
+    const evText = evName ? ` · ⚠ ${evName} ${evt > EVENT_LEN ? t('segera', 'soon') : `${Math.ceil(evt)}s`}` : '';
+    $('stageinfo').textContent = `${h.phase === 1 ? t('Arena Boss', 'Boss Arena') : `Stage ${h.stage + 1} · ${this.biome?.name ?? ''}`} · ${DIFFICULTIES[h.diff] ?? ''} · ${t('Bahaya', 'Danger')} ×${h.mult.toFixed(2)}${evText}`;
     $('lvl').textContent = `LV ${h.level ?? 1}`;
     $('xpfill').style.width = `${Math.min(100, ((h.xp ?? 0) / (h.xpNeed ?? 1)) * 100)}%`;
     $('score').textContent = h.score.toLocaleString(t('id-ID', 'en-US'));
@@ -615,6 +618,7 @@ export class Hud {
       }
       else if (k === EV.BOSS_WARN) this.banner(t(`${BOSS_NAMES[v]} DATANG<small>${BOSS_TIPS[v]}</small>`, `${BOSS_NAMES[v]} INCOMING<small>${BOSS_TIPS[v]}</small>`), 3);
       else if (k === EV.BOSS_DEAD) this.banner(t('BOSS TUMBANG!<small>Hadiah epic untuk semua · menuju stage berikutnya</small>', 'BOSS DOWN!<small>Epic reward for everyone · on to the next stage</small>'), 3);
+      else if (k === EV.MAP_EVENT && MAP_EVENTS[v]) this.banner(`${MAP_EVENTS[v][0].toUpperCase()}<small>${MAP_EVENTS[v][1]}</small>`, 3);
       else if (k === EV.PUNISH) this.banner(t('JANGAN CURANG<small>Penjaga Kepiting turun dari langit. Satu serangan = mati.</small>', 'DON\'T CHEAT<small>The Guardian Crab falls from the sky. One hit = death.</small>'), 4);
       else if (k === EV.SWARM_ROLL) this.swarmReel(ev[i + 4], ev[i + 5]);
       else if (k === EV.SWARM) this.banner(t(`GEROMBOLAN ${RANKS[ev[i + 4]]?.name ?? ''}!<small>${v} ${ENEMY_NAMES[ev[i + 5]] ?? 'monster'}</small>`, `HORDE ${RANKS[ev[i + 4]]?.name ?? ''}!<small>${v} ${ENEMY_NAMES[ev[i + 5]] ?? 'monster'}</small>`), 1.6);

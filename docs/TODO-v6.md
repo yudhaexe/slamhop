@@ -37,3 +37,15 @@ Status: [x] selesai · [~] sebagian · [ ] belum. Diperbarui setiap kali ada per
 
 ## Rilis
 - [x] Tes (sim + browser) → commit → push (Cloudflare auto build)
+
+## v0.7.0: map hidup (lihat `DESIGN-v7-map-events.md`)
+- [x] Pertanyaan: musuh projektil sniping → sudah dibereskan di v0.6.0 (bidik dulu, jarak 13 m, maks 2 membidik, tidak menembak bareng)
+- [x] Map baru: Gurun Pasir, Tundra Salju
+- [x] Event acak per map (pertama ~45 dtk, lalu tiap 70–100 dtk, peringatan 3 dtk, durasi 22 dtk, berhenti saat boss siap)
+- [x] Hutan: akar penjerat (lingkaran hijau → terikat 1,5 dtk; dodge = lepas)
+- [x] Lumpur hisap (rawa, gurun): lambat, lompat pendek, tertarik ke tengah; musuh juga melambat
+- [x] Tornado (ngarai, gurun): mengejar pemain, melempar ke atas, menghancurkan musuh
+- [x] Badai pasir: kabut pekat + angin; musuh +25%; bertahan = +25 koin
+- [x] Badai salju (tundra): tanah licin, musuh melambat
+- [x] Hujan emas
+- [ ] Belum: efek dorong/ikat pemain dihitung di client (server hanya cek batas posisi), tornado online belum dites multiplayer
