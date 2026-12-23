@@ -202,10 +202,12 @@ pub const W_DARTS: u8 = 10;
 pub const W_METEOR: u8 = 11;
 /// Poison clouds that damage and slow.
 pub const W_SPORE: u8 = 12;
-pub const WEAPON_COUNT: u8 = 13;
+/// Banana boomerang: flies out and back, and drops a slippery peel where it was aimed.
+pub const W_BANANA: u8 = 13;
+pub const WEAPON_COUNT: u8 = 14;
 
 /// (base damage, base cooldown seconds)
-pub const WEAPON_BASE: [(f32, f32); 13] = [
+pub const WEAPON_BASE: [(f32, f32); 14] = [
     (15.0, 0.75),
     (10.0, 0.3),
     (6.0, 0.5),
@@ -219,6 +221,7 @@ pub const WEAPON_BASE: [(f32, f32); 13] = [
     (11.0, 1.0),
     (40.0, 3.0),
     (6.0, 2.4),
+    (16.0, 1.6),
 ];
 
 // ---- tomes ----
@@ -247,7 +250,13 @@ pub const T_DODGE: u8 = 17;
 pub const T_SLAYER: u8 = 18;
 /// Bigger critical hits.
 pub const T_CRITDMG: u8 = 19;
-pub const TOME_COUNT: u8 = 20;
+/// Chance per hit to chill (slow) the enemy.
+pub const T_FROST: u8 = 20;
+/// Chance that a weapon fires again almost at once.
+pub const T_ECHO: u8 = 21;
+/// Non-boss enemies left under this share of HP die outright.
+pub const T_EXECUTE: u8 = 22;
+pub const TOME_COUNT: u8 = 23;
 
 // ---- blessings: one-off cards that use no slot ----
 pub const B_GOLD: u8 = 0;
@@ -261,6 +270,7 @@ pub const P_BOLT: u8 = 0;
 pub const P_AXE: u8 = 1;
 pub const P_SHARD: u8 = 2;
 pub const P_DART: u8 = 3;
+pub const P_BANANA: u8 = 4;
 pub const H_SPIT: u8 = 0;
 pub const H_RING: u8 = 1;
 /// Treant root: telegraphed, then erupts.
@@ -281,6 +291,8 @@ pub const H_LASER: u8 = 7;
 /// vel.x = angle, vel.y = line count (0 = ring of radius r, 1 = charge lane, 2..7 = fan, 8+ = star), r = reach.
 /// Sent with pos.y = angle + 10 × lines, or −(seconds left) for a ring.
 pub const H_MARK: u8 = 8;
+/// Banana peel on the ground: enemies on it slip (slowed) and take damage every half second.
+pub const H_PEEL: u8 = 9;
 pub const K_XP: u8 = 0;
 pub const K_COIN: u8 = 1;
 pub const K_HEAL: u8 = 2;

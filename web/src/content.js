@@ -15,6 +15,7 @@ export const WEAPONS = [
   { name: 'Seeker Darts', icon: '➹', desc: t('Panah melengkung yang mengejar musuh sendiri.', 'Curving darts that home in on enemies.') },
   { name: 'Meteor Call', icon: '☄', desc: t('Meteor jatuh ke musuh acak di sekitar. Area ditandai dulu.', 'Meteors fall on random nearby enemies. The area is marked first.') },
   { name: 'Spore Cloud', icon: '✺', desc: t('Awan racun: damage berkala dan memperlambat musuh.', 'Poison cloud: damage over time and slows enemies.') },
+  { name: t('Pisang', 'Banana'), icon: '☾', desc: t('Bumerang pisang yang kembali ke tanganmu, meninggalkan kulit pisang licin: musuh terpeleset (lambat) dan kena damage.', 'A banana boomerang that comes back, leaving a slippery peel: enemies slip (slowed) and take damage.') },
 ];
 
 export const TOMES = [
@@ -38,6 +39,9 @@ export const TOMES = [
   { name: 'Tome of Reflex', icon: '↯', desc: t('+Isi ulang energi dodge', '+Dodge energy recharge') },
   { name: 'Tome of Slayer', icon: '♛', desc: t('+Damage ke elite dan boss', '+Damage to elites and bosses') },
   { name: 'Tome of Ruin', icon: '✕', desc: t('+Damage critical', '+Critical damage') },
+  { name: 'Tome of Frost', icon: '❅', desc: t('Peluang tiap hit memperlambat musuh', 'Chance per hit to slow the enemy') },
+  { name: 'Tome of Echo', icon: '⟳', desc: t('Peluang senjata langsung menembak lagi', 'Chance a weapon fires again at once') },
+  { name: 'Tome of Execution', icon: '☠', desc: t('Musuh biasa dengan HP rendah langsung mati', 'Regular enemies on low HP die outright') },
 ];
 
 // One-off cards (content.rs B_*): no slot, applied immediately.
@@ -80,6 +84,7 @@ export const EVOLUTIONS = [
   [t('Kawanan Dart', 'Dart Swarm'), t('+2 dart pencari', '+2 seeker darts')],
   [t('Meteor Tunggal', 'Lone Meteor'), t('1 meteor raksasa: area ×2,5 / ×3,5 / ×5', '1 giant meteor: area ×2.5 / ×3.5 / ×5')],
   [t('Wabah', 'Plague'), t('awan spora lebih besar, +1 awan', 'bigger spore cloud, +1 cloud')],
+  [t('Tandan Pisang', 'Banana Bunch'), t('+1 pisang, kulit lebih lebar', '+1 banana, wider peels')],
 ];
 export const FLYERS = new Set([6, 11]);
 export const BOSS_NAMES = { 10: 'Stone Golem', 11: 'Hive Queen', 12: 'The Warden', 13: 'Elder Treant', 14: 'Magma Golem', 15: 'Crystal Golem', 16: 'Iron Colossus', 17: 'Bone Golem', 18: 'Tide Crab' };
@@ -152,6 +157,8 @@ export const DIFFICULTIES = ['Easy', 'Normal', 'Hard', 'Hardcore'];
 export const LASER_WIDTH = 0.9;
 export const MINI_BOSSES = { 8: { name: 'Prism Sentinel', tip: t('4 laser lintas map: menjauh dari garis merah atau lompat', '4 map-wide lasers: move off the red lines or jump') } };
 export const COMBO_TIERS = [[10, 1.25], [25, 1.5], [50, 2], [100, 3]];
+/** Combo needed for each rank E..SSR (RANKS). */
+export const COMBO_RANKS = [3, 10, 25, 40, 60, 100, 150, 250];
 
 export const PLAYER_COLORS = [0x3fd0ff, 0xff5a7a, 0x7dff6a, 0xffc93f, 0xc77dff, 0xff9a3d, 0x3dffd2, 0xf5f5f5];
 

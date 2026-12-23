@@ -46,6 +46,8 @@ pub struct Body {
     pub dodge_t: f32,
     /// Counts dodges (the owner reports them; the client plays an effect when it changes).
     pub dodges: u32,
+    /// Glider open (jump held while falling from height).
+    pub gliding: bool,
     dodge_dir: V3,
     prev_dodge: bool,
     ground_time: f32,
@@ -71,6 +73,7 @@ impl Body {
             energy_mult: 1.0,
             dodge_t: 0.0,
             dodges: 0,
+            gliding: false,
             dodge_dir: V3::ZERO,
             prev_dodge: false,
             ground_time: 1.0,
@@ -124,6 +127,9 @@ pub fn steer(b: &mut Body, inp: &Input, dt: f32, speed_mult: f32, map: &Map) {
     let right = v3(c, 0.0, -s);
     let wish = (fwd * inp.fwd + right * inp.right).norm();
     let mut run = RUN_SPEED * speed_mult;
+    if b.on_ground || b.swimming || b.dodge_t > 0.0 {
+        b.gliding = false;
+    }
     // Feet more than SWIM_FLOAT under the surface: swim. Shallower water only slows you down.
     let under = map.water - b.pos.y;
     b.swimming = under > SWIM_FLOAT && map.water_depth(b.pos.x, b.pos.z) > SWIM_DEPTH;
@@ -229,8 +235,15 @@ pub fn steer(b: &mut Body, inp: &Input, dt: f32, speed_mult: f32, map: &Map) {
             b.jump_lock = 0.1;
         }
     } else {
-        accelerate(&mut b.vel, wish, run * AIR_CONTROL, AIR_ACCEL, dt);
-        b.vel.y -= GRAVITY * dt;
+        // A normal hop never lands faster than its take-off speed, so holding jump to bunny hop never opens it.
+        b.gliding = inp.jump && (b.gliding || b.vel.y < -(JUMP_SPEED * b.jump_mult + 1.0));
+        if b.gliding {
+            accelerate(&mut b.vel, wish, run * GLIDE_CONTROL, AIR_ACCEL, dt);
+            b.vel.y = (b.vel.y - GRAVITY * dt).max(-GLIDE_FALL);
+        } else {
+            accelerate(&mut b.vel, wish, run * AIR_CONTROL, AIR_ACCEL, dt);
+            b.vel.y -= GRAVITY * dt;
+        }
     }
 
     let hs = b.vel.len_flat();

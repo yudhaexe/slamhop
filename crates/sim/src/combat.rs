@@ -31,6 +31,12 @@ impl World {
             d -= soak;
         }
         e.hp -= d;
+        if !is_boss(e.kind) && e.hp > 0.0 && e.hp < e.max_hp * st.execute {
+            e.hp = 0.0;
+        }
+        if st.chill > 0.0 && self.rng.f() < st.chill {
+            e.slow = e.slow.max(1.5);
+        }
         // Bone Golem gets back up once at 30%.
         if e.hp <= 0.0 && e.kind == BONE && e.mods & MOD_REVIVED == 0 {
             e.mods |= MOD_REVIVED;
@@ -247,6 +253,9 @@ impl World {
                     }
                     let (_, base_cd) = WEAPON_BASE[w.kind as usize];
                     w.timer = base_cd * p.stats.cd / (1.0 + 0.08 * (w.level - 1) as f32);
+                    if p.stats.echo > 0.0 && self.rng.f() < p.stats.echo {
+                        w.timer *= 0.25;
+                    }
                     (*w, p.stats, p.pos, p.yaw, p.flags, p.speed)
                 };
                 let dmg = WEAPON_BASE[w.kind as usize].0 * w.power * st.dmg;
@@ -414,6 +423,33 @@ impl World {
                             });
                         }
                     }
+                    W_BANANA => {
+                        let n = 1 + st.proj as usize + (w.level >= 5) as usize + ev;
+                        let t = self.nearest(pos, 18.0, n, &[]);
+                        if t.is_empty() {
+                            self.players[pid].weapons[wi].timer = 0.15;
+                            continue;
+                        }
+                        for k in 0..n {
+                            let at = self.enemies[t[k % t.len()]].pos;
+                            let dir = (at - pos).flat().norm();
+                            // Bananas curve: each one leaves at a slight angle and swings back.
+                            let off: f32 = 0.25 * if k % 2 == 0 { 1.0 } else { -1.0 };
+                            let (s, c) = off.sin_cos();
+                            let d = v3(dir.x * c - dir.z * s, 0.0, dir.x * s + dir.z * c);
+                            self.proj(P_BANANA, pid, origin, d * 15.0, dmg * (1.0 + 0.3 * ef), 1000, 1.6);
+                            self.hazards.push(Hazard {
+                                kind: H_PEEL,
+                                pos: self.map.ground(at.x, at.z),
+                                vel: V3::ZERO,
+                                dmg: dmg * 0.4,
+                                r: 1.6 * st.area * (1.0 + 0.25 * ef),
+                                life: 5.0 + 0.3 * w.level as f32,
+                                hit: pid as u8,
+                                t: 0.0,
+                            });
+                        }
+                    }
                     W_SPORE => {
                         let n = 1 + (st.proj as usize + w.level as usize) / 3 + ev;
                         let t = self.nearest(pos, 14.0, 6, &[]);
@@ -448,7 +484,7 @@ impl World {
             {
                 let p = &mut self.projs[pi];
                 p.life -= dt;
-                if p.kind == P_AXE {
+                if p.kind == P_AXE || p.kind == P_BANANA {
                     if !p.returning && p.life < 1.0 {
                         p.returning = true;
                         p.hits.clear();
@@ -481,7 +517,7 @@ impl World {
                 let pos = {
                     let p = &mut self.projs[pi];
                     p.pos += p.vel * sdt;
-                    if p.kind != P_AXE && (p.pos.y < self.map.height(p.pos.x, p.pos.z) || p.pos.len_flat() > self.map.radius) {
+                    if p.kind != P_AXE && p.kind != P_BANANA && (p.pos.y < self.map.height(p.pos.x, p.pos.z) || p.pos.len_flat() > self.map.radius) {
                         p.life = 0.0;
                     }
                     p.pos
@@ -539,7 +575,7 @@ impl World {
         let (hp, dmg) = if is_boss(kind) {
             let tier = (self.bosses_killed + 1) as f32;
             (
-                def.hp * (0.6 + 0.4 * n) * 1.35f32.powf(tier - 1.0) * (1.0 + 0.08 * self.avg_level()) * (1.0 + 0.3 * stage),
+                BOSS_BASE_HP * (0.6 + 0.4 * n) * 1.35f32.powf(tier - 1.0) * (1.0 + 0.08 * self.avg_level()) * (1.0 + 0.3 * stage),
                 def.dmg * (1.0 + 0.25 * (tier - 1.0)),
             )
         } else {
@@ -599,6 +635,8 @@ impl World {
         let minions = self.enemies.iter().filter(|e| !is_boss(e.kind)).count();
         let enrage = self.enrage();
         let mortar = self.difficulty().mortar;
+        self.ranged_cd -= dt;
+        let mut aiming = self.enemies.iter().filter(|e| e.kind == SPITTER && e.hp > 0.0 && e.state != 0).count();
         for i in 0..self.enemies.len() {
             let e = &mut self.enemies[i];
             if e.hp <= 0.0 {
@@ -658,9 +696,26 @@ impl World {
                     } else if dist < 11.0 {
                         mv = V3::ZERO;
                     }
-                    if e.timer <= 0.0 && dist < 22.0 && self.rng.f() < mortar {
+                    // Aim first (state 1 spit, 2 mortar): stand still with a lane marker, then shoot.
+                    // Few may aim at once and shots are spaced out, so they never snipe as a volley.
+                    if e.state == 0 && e.timer <= 0.0 && aiming < SPIT_MAX_AIMING && self.ranged_cd <= 0.0 {
+                        let lob = dist < SPIT_MORTAR_RANGE && self.rng.f() < mortar;
+                        if lob || dist < SPIT_RANGE {
+                            e.state = if lob { 2 } else { 1 };
+                            e.timer = SPIT_TELL;
+                            aiming += 1;
+                            self.ranged_cd = SPIT_STAGGER;
+                            marks.push((e.pos, dir, 1, dist + 2.0, SPIT_TELL + 0.15));
+                        }
+                    }
+                    if e.state != 0 {
+                        mv = V3::ZERO;
+                    }
+                    if e.state == 2 && e.timer <= 0.0 {
                         // Lobbed mortar onto where the target stands, marked on the ground until it lands.
-                        e.timer = 3.2;
+                        e.state = 0;
+                        aiming -= 1;
+                        e.timer = SPIT_COOLDOWN;
                         let at = self.map.ground(tp.x, tp.z);
                         self.hazards.push(Hazard {
                             kind: H_MORTAR,
@@ -672,8 +727,10 @@ impl World {
                             hit: 0,
                             t: 0.0,
                         });
-                    } else if e.timer <= 0.0 && dist < 18.0 {
-                        e.timer = 3.2;
+                    } else if e.state == 1 && e.timer <= 0.0 {
+                        e.state = 0;
+                        aiming -= 1;
+                        e.timer = SPIT_COOLDOWN;
                         let from = e.pos + v3(0.0, 1.0, 0.0);
                         let aim = (tp + v3(0.0, 0.9, 0.0) - from).norm();
                         self.hazards.push(Hazard {
@@ -1223,7 +1280,7 @@ impl World {
                         fires.push((h.hit as usize, h.pos, h.r, h.dmg));
                     }
                 }
-                H_POISON => {
+                H_POISON | H_PEEL => {
                     h.t -= dt;
                     if h.t <= 0.0 {
                         h.t = 0.5;
@@ -1320,7 +1377,11 @@ impl World {
             1.0,
             0.6 * early(30.0),
             (0.25 + (t + s * 120.0) / 1200.0) * early(120.0),
-            if self.time >= self.difficulty().ranged_at { 0.18 + 0.06 * self.diff as f32 } else { 0.0 },
+            if self.time >= self.difficulty().ranged_at && self.enemies.iter().filter(|e| e.kind == SPITTER).count() < SPITTER_CAP + SPITTER_CAP_PER_PLAYER * self.active_count() {
+                0.18 + 0.06 * self.diff as f32
+            } else {
+                0.0
+            },
             0.35 * early(90.0),
             0.3 * early(75.0),
             0.25 * early(100.0),
@@ -1448,30 +1509,36 @@ impl World {
         }
         self.boss_warn = 0.0;
         let tier = self.bosses_killed + 1;
-        let kind = BOSSES[self.bosses_killed as usize % BOSSES.len()];
+        let kind = self.next_boss;
         if self.spawn_enemy(kind, v3(0.0, 0.0, 0.0), false).is_none() {
             // Arena centre is always valid; fall back next to a player.
             self.spawn_enemy(kind, alive[0] + v3(8.0, 0.0, 0.0), false);
         }
-        // One variation per arena boss.
-        let m = [MOD_FURY, MOD_TWIN, MOD_SHIELD, MOD_STORM][self.rng.below(4)];
-        if let Some(b) = self.enemies.last_mut() {
+        // One variation per arena boss; from stage 2 on, two different ones stacked.
+        let pool = [MOD_FURY, MOD_TWIN, MOD_SHIELD, MOD_STORM];
+        let a = self.rng.below(4);
+        let mut m = pool[a];
+        if self.stage >= 1 {
+            m |= pool[(a + 1 + self.rng.below(3)) % 4];
+        }
+        let dress = |b: &mut Enemy| {
             b.mods = m;
-            if m == MOD_SHIELD {
-                b.shield = b.max_hp * 0.3;
-            }
-            if m == MOD_TWIN {
+            if m & MOD_TWIN != 0 {
                 b.max_hp *= 0.6;
                 b.hp = b.max_hp;
             }
+            if m & MOD_SHIELD != 0 {
+                b.shield = b.max_hp * 0.3;
+            }
+        };
+        if let Some(b) = self.enemies.last_mut() {
+            dress(b);
         }
-        if m == MOD_TWIN {
+        if m & MOD_TWIN != 0 {
             let at = self.enemies.last().map_or(V3::ZERO, |e| e.pos) + v3(10.0, 0.0, 0.0);
             if self.spawn_enemy(kind, at, false).is_some() {
                 if let Some(b) = self.enemies.last_mut() {
-                    b.mods = m;
-                    b.max_hp *= 0.6;
-                    b.hp = b.max_hp;
+                    dress(b);
                 }
             }
         }

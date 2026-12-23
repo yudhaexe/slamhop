@@ -276,6 +276,8 @@ export class Renderer {
 
     this.bolts = new Pool(new THREE.IcosahedronGeometry(0.22, 0), glow(0x7ff6ff), 400, s);
     this.boltHalo = new Pool(new THREE.IcosahedronGeometry(0.5, 1), additive(0x3fc8ff, 0.35), 400, s);
+    this.bananas = new Pool(new THREE.TorusGeometry(0.42, 0.11, 6, 12, Math.PI * 0.85), new THREE.MeshStandardMaterial({ color: 0xffd84a, emissive: 0x5a4400, roughness: 0.5 }), 64, s, true);
+    this.peels = new Pool(new THREE.TorusGeometry(0.5, 0.13, 4, 10, Math.PI * 1.3).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf2c63a, emissive: 0x3a2a00, roughness: 0.7 }), 96, s);
     this.axes = new Pool(new THREE.BoxGeometry(0.9, 0.12, 0.35), new THREE.MeshStandardMaterial({ color: 0xd0d6e0, metalness: 0.9, roughness: 0.2, emissive: 0x334455 }), 64, s, true);
     this.spits = new Pool(new THREE.IcosahedronGeometry(0.4, 0), glow(0x9dff3a), 200, s);
     // Shockwave rings and root/meteor/poison areas are terrain decals (world3d); these are the 3D parts.
@@ -375,13 +377,19 @@ export class Renderer {
       });
       const root = new THREE.Group();
       root.add(model);
+      // Glider wing over the head, shown while gliding.
+      const glider = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, 1.0), new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.25, roughness: 0.6 }));
+      glider.position.set(0, 2.35, -0.1);
+      glider.rotation.x = -0.15;
+      glider.visible = false;
+      root.add(glider);
       if (!local) {
         const tag = nameSprite(name, color);
         tag.position.y = 2.5;
         root.add(tag);
       }
       this.scene.add(root);
-      p = { root, rig: rig(model), anim: new Animator(), air: false, vy: 0, lastY: 0 };
+      p = { root, glider, rig: rig(model), anim: new Animator(), air: false, vy: 0, lastY: 0 };
       bakeParts(model, new Set([model, ...Object.values(p.rig.joints)]));
       this.players.set(id, p);
     }
@@ -389,7 +397,8 @@ export class Renderer {
   }
 
   /** state: 'idle' | 'run' | 'slide' | 'jump' | 'fall' | 'swim' | 'downed'. */
-  posePlayer(p, x, y, z, yaw, state, speed, impact, dt) {
+  posePlayer(p, x, y, z, yaw, state, speed, impact, dt, glide = false) {
+    p.glider.visible = glide;
     p.root.position.set(x, y, z);
     p.root.rotation.y = yaw;
     applyPose(p.rig, p.anim.update(dt, state, speed, impact));
@@ -514,7 +523,7 @@ export class Renderer {
     this.time += dt;
     const t = this.time;
     const hud = view.hud;
-    this.world.update(t, hud, this.camera);
+    this.world.update(t, hud, this.camera, view.me);
 
     // Local + remote players.
     const live = new Set();
@@ -522,7 +531,7 @@ export class Renderer {
     const me = view.me;
     if (me && me.id >= 0) {
       const p = this.player(me.id, '', true);
-      this.posePlayer(p, me.x, me.y, me.z, me.facing, me.state, me.speed, me.impact, dt);
+      this.posePlayer(p, me.x, me.y, me.z, me.facing, me.state, me.speed, me.impact, dt, me.glide);
       live.add(me.id);
       if (me.protected) protect.push([me.x, me.y, me.z]);
     }
@@ -539,7 +548,7 @@ export class Renderer {
       const impact = p.air && !air ? Math.max(0, -p.vy) : 0;
       p.air = air; p.vy = vy; p.lastY = y;
       const state = ps[i + 6] ? 'downed' : flags & 8 ? 'roll' : flags & 4 ? 'swim' : flags & 1 ? 'slide' : air ? (vy > 0 ? 'jump' : 'fall') : moving ? (spd > 6 ? 'run' : 'walk') : 'idle';
-      this.posePlayer(p, x, y, z, p.facing, state, Math.min(spd, 20), impact, dt);
+      this.posePlayer(p, x, y, z, p.facing, state, Math.min(spd, 20), impact, dt, (flags & 16) !== 0);
       if (flags & 64) protect.push([x, y, z]);
       live.add(id);
     }
@@ -615,7 +624,7 @@ export class Renderer {
     if (this.enemyAnim.size > seen.size + 64) for (const id of this.enemyAnim.keys()) if (!seen.has(id)) this.enemyAnim.delete(id);
 
     // Projectiles.
-    this.bolts.begin(); this.boltHalo.begin(); this.axes.begin(); this.shards.begin(); this.darts.begin();
+    this.bolts.begin(); this.boltHalo.begin(); this.bananas.begin(); this.axes.begin(); this.shards.begin(); this.darts.begin();
     // Projectile rule (vfx.js): muzzle on spawn, body along velocity, trail, impact by what was hit.
     const pr = view.projs;
     const gh0 = view.height ?? (() => 0);
@@ -628,15 +637,16 @@ export class Renderer {
         this.bolts.addDir(x, y, z, dx, dy, dz, 0.8, 0.8, 1.9);
         this.boltHalo.addDir(x, y, z, dx, dy, dz, 0.9, 0.9, 1.6 + Math.sin(t * 30 + i) * 0.15);
       } else if (k === 1) this.axes.add(x, y, z, t * 20, 1);
+      else if (k === 4) this.bananas.add(x, y, z, t * 16, 1);
       else if (k === 2) this.shards.addDir(x, y, z, dx, dy, dz, 0.8, 0.8, 1.8);
       else this.darts.addDir(x, y, z, dx, dy, dz, 1);
     }
-    this.bolts.end(); this.boltHalo.end(); this.axes.end(); this.shards.end(); this.darts.end();
+    this.bolts.end(); this.boltHalo.end(); this.bananas.end(); this.axes.end(); this.shards.end(); this.darts.end();
 
     // Hazards.
     this.spits.begin(); this.ringSparks.begin(); this.spikes.begin(); this.flames.begin();
     this.meteors.begin(); this.meteorGlow.begin(); this.laserWarn.begin(); this.laserCore.begin(); this.laserGlow.begin();
-    this.markLane.begin(); this.markRing.begin();
+    this.markLane.begin(); this.markRing.begin(); this.peels.begin();
     const hz = view.hazards;
     const gh = view.height ?? (() => 0);
     const decals = [];
@@ -713,6 +723,9 @@ export class Renderer {
             this.markLane.add(cx, gh(cx, cz) + 0.15, cz, -a, r, 0.12, w, tmpC);
           }
         }
+      } else if (kind === 9) {
+        // Banana peel: one or two peels on the ground, sized to the slip zone.
+        this.peels.add(x, gh(x, z) + 0.08, z, x * 7.1 + z, Math.max(0.8, r * 0.7));
       } else if (kind === 5) {
         // Poison: a low drifting gas, not glowing balls.
         decals.push([x, z, r, 4]);
@@ -723,7 +736,7 @@ export class Renderer {
     this.world.setDecals(decals, t);
     this.spits.end(); this.ringSparks.end(); this.spikes.end(); this.flames.end();
     this.meteors.end(); this.meteorGlow.end(); this.laserWarn.end(); this.laserCore.end(); this.laserGlow.end();
-    this.markLane.end(); this.markRing.end();
+    this.markLane.end(); this.markRing.end(); this.peels.end();
 
     // Pickups.
     this.gems.begin(); this.gemHalo.begin(); this.coins.begin(); this.hearts.begin(); this.magnets.begin();

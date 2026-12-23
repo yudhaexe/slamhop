@@ -21,6 +21,25 @@
   <div id="menu" class="screen hidden">
     <h1 class="logo">SLAMHOP</h1>
     <p class="tagline" data-en="Co-op arena survivor · slide · bunny hop · survive forever">Co-op arena survivor · slide · bunny hop · bertahan selamanya</p>
+    <div class="menu-cols">
+    <aside class="menu-side">
+      <div id="weapon-preview" class="card-panel"></div>
+      <div id="patch" class="card-panel">
+        <div class="ver">SLAMHOP <b>v0.6.0</b></div>
+        <div class="label" data-en="Patch notes">Catatan patch</div>
+        <ul>
+          <li data-en="New weapon: Banana (boomerang + slippery peels)">Senjata baru: Pisang (bumerang + kulit licin)</li>
+          <li data-en="Glider: hold Space while falling from height">Glider: tahan Spasi saat jatuh dari tempat tinggi</li>
+          <li data-en="3 new tomes: Frost, Echo, Execution">3 tome baru: Frost, Echo, Execution</li>
+          <li data-en="Random boss from the first fight; two variations from stage 2">Boss acak sejak awal; dua variasi mulai stage 2</li>
+          <li data-en="Relic caches: free chests on high ground far from the plaza">Relic cache: chest gratis di dataran tinggi jauh dari plaza</li>
+          <li data-en="Spitters aim first (marker + screen arrow), shorter range, no volleys, capped">Spitter membidik dulu (marker + panah layar), jarak pendek, tidak menembak bareng, jumlah dibatasi</li>
+          <li data-en="No pause on level-up/chest: 3 s invulnerable (once per 12 s)">Tidak berhenti saat naik level/chest: kebal 3 dtk (sekali per 12 dtk)</li>
+          <li data-en="Shallow water (no swimming), see-through trees, round coins">Air dangkal (tanpa berenang), pohon tembus pandang, koin bulat</li>
+          <li data-en="Combo ranks E–SSR, up to 8 players, EN/ID">Rank combo E–SSR, maks 8 pemain, EN/ID</li>
+        </ul>
+      </div>
+    </aside>
     <div class="card-panel">
       <label><span data-en="Name">Nama</span> <input id="name" maxlength="16" autocomplete="off" /></label>
       <div class="label" data-en="Starting weapon">Senjata awal</div>
@@ -36,6 +55,9 @@
           <option value="10" data-en="10 min">10 menit</option><option value="15" data-en="15 min">15 menit</option>
         </select>
       </label>
+    </div>
+    <div class="card-panel menu-play">
+      <div class="label" data-en="Play">Main</div>
       <div class="row">
         <button id="btn-solo" class="big" data-en="Play Solo">Main Solo</button>
         <button id="btn-create" class="big" data-en="Create Room">Buat Room</button>
@@ -51,13 +73,14 @@
       </div>
       <p id="menu-msg" class="msg"></p>
     </div>
+    </div>
     <details class="howto">
       <summary data-en="How to play">Cara main</summary>
-      <p data-en="&lt;b&gt;WASD&lt;/b&gt; move · &lt;b&gt;Shift&lt;/b&gt; sprint · &lt;b&gt;Caps Lock / F&lt;/b&gt; dodge (uses energy) · &lt;b&gt;M&lt;/b&gt; map · &lt;b&gt;O&lt;/b&gt; settings · &lt;b&gt;← →&lt;/b&gt; turn camera · &lt;b&gt;↑ ↓&lt;/b&gt; tilt camera · &lt;b&gt;Space&lt;/b&gt; jump (hold = bunny hop) · &lt;b&gt;C / Ctrl&lt;/b&gt; slide · &lt;b&gt;E&lt;/b&gt; chest / shrine · &lt;b&gt;1 2 3&lt;/b&gt; pick upgrade · &lt;b&gt;R&lt;/b&gt; reroll cards · &lt;b&gt;Enter&lt;/b&gt; start · &lt;b&gt;Tab&lt;/b&gt; team score · &lt;b&gt;Esc&lt;/b&gt; leave (lobby / game over)"><b>WASD</b> jalan · <b>Shift</b> sprint · <b>Caps Lock / F</b> dodge (pakai energi) · <b>M</b> peta · <b>O</b> pengaturan · <b>← →</b> putar kamera · <b>↑ ↓</b> miringkan kamera · <b>Space</b> lompat (tahan = bunny hop) · <b>C / Ctrl</b> slide · <b>E</b> chest / shrine · <b>1 2 3</b> pilih upgrade · <b>R</b> acak ulang kartu · <b>Enter</b> mulai · <b>Tab</b> skor tim · <b>Esc</b> keluar (lobby / game over)</p>
+      <p data-en="&lt;b&gt;WASD&lt;/b&gt; move · &lt;b&gt;Shift&lt;/b&gt; sprint · &lt;b&gt;Caps Lock / F&lt;/b&gt; dodge (uses energy) · &lt;b&gt;M&lt;/b&gt; map · &lt;b&gt;O&lt;/b&gt; settings · &lt;b&gt;← →&lt;/b&gt; turn camera · &lt;b&gt;↑ ↓&lt;/b&gt; tilt camera · &lt;b&gt;Space&lt;/b&gt; jump (hold = bunny hop · hold while falling = glider) · &lt;b&gt;C / Ctrl&lt;/b&gt; slide · &lt;b&gt;E&lt;/b&gt; chest / shrine · &lt;b&gt;1 2 3&lt;/b&gt; pick upgrade · &lt;b&gt;R&lt;/b&gt; reroll cards · &lt;b&gt;Enter&lt;/b&gt; start · &lt;b&gt;Tab&lt;/b&gt; team score · &lt;b&gt;Esc&lt;/b&gt; leave (lobby / game over)"><b>WASD</b> jalan · <b>Shift</b> sprint · <b>Caps Lock / F</b> dodge (pakai energi) · <b>M</b> peta · <b>O</b> pengaturan · <b>← →</b> putar kamera · <b>↑ ↓</b> miringkan kamera · <b>Space</b> lompat (tahan = bunny hop · tahan saat jatuh = glider) · <b>C / Ctrl</b> slide · <b>E</b> chest / shrine · <b>1 2 3</b> pilih upgrade · <b>R</b> acak ulang kartu · <b>Enter</b> mulai · <b>Tab</b> skor tim · <b>Esc</b> keluar (lobby / game over)</p>
       <p data-en="&lt;b&gt;Phone/tablet:&lt;/b&gt; left thumb = joystick, drag the right side of the screen = turn camera, Jump / Slide / Dodge / Sprint / E / Map buttons at the bottom right. Just tap an upgrade card to pick it."><b>HP/tablet:</b> jempol kiri = joystick, geser layar kanan = putar kamera, tombol Lompat / Slide / Dodge / Sprint / E / Peta di kanan bawah. Kartu upgrade tinggal disentuh.</p>
-      <p data-en="&lt;b&gt;Cards:&lt;/b&gt; every card is a weapon or a tome. If you already own it, the card levels that item up (capped according to your level). If not, the item goes into an empty slot. Cards never replace another item; with full slots only items you own appear. &lt;b&gt;Blessing&lt;/b&gt; cards apply instantly and take no slot. While choosing a card you are invulnerable for up to 6 seconds."><b>Kartu:</b> tiap kartu senjata atau tome. Kalau sudah punya, kartunya menaikkan level item itu (sampai batas level sesuai level kamu). Kalau belum punya, item masuk slot kosong. Kartu tidak pernah menimpa item lain; slot penuh berarti hanya item yang kamu punya yang muncul. Kartu <b>Berkah</b> langsung berlaku dan tidak makan slot. Selama memilih kartu kamu kebal maksimal 6 detik.</p>
+      <p data-en="&lt;b&gt;Cards:&lt;/b&gt; every card is a weapon or a tome. If you already own it, the card levels that item up (capped according to your level). If not, the item goes into an empty slot. Cards never replace another item; with full slots only items you own appear. &lt;b&gt;Blessing&lt;/b&gt; cards apply instantly and take no slot. The game keeps running: a level-up or chest gives 3 seconds of invulnerability (once per 12 seconds)."><b>Kartu:</b> tiap kartu senjata atau tome. Kalau sudah punya, kartunya menaikkan level item itu (sampai batas level sesuai level kamu). Kalau belum punya, item masuk slot kosong. Kartu tidak pernah menimpa item lain; slot penuh berarti hanya item yang kamu punya yang muncul. Kartu <b>Berkah</b> langsung berlaku dan tidak makan slot. Game tetap jalan: naik level atau buka chest memberi kebal 3 detik (sekali per 12 detik).</p>
       <p data-en="Weapons attack automatically. XP crystals belong to whoever picks them up — level, coins and skill slots are per player. Weapon/tome slots unlock at levels 5, 10, 15, 20. Pick the difficulty in the menu (Normal: enemies scale with your level, standing still = going down). The run clock does not reset between stages. Halfway to each boss the Prism Sentinel mini-boss appears: 4 lasers across the map — watch for the red lines, then move aside or jump. Red circle on the ground = a mortar is about to land. The boss arrives on the stage clock (every 5 minutes by default, changeable in the menu): a 10-second countdown, then all players are teleported to the boss arena. Boss defeated → every player gets a reward chest → a new, harder random map.">Senjata menyerang otomatis. Kristal XP milik yang mengambil — level, koin, dan slot skill tiap pemain sendiri-sendiri. Slot senjata/tome terbuka di level 5, 10, 15, 20. Pilih kesulitan di menu (Normal: musuh ikut kuat mengejar levelmu, berdiri diam = tumbang). Jam run tidak di-reset antar stage. Di tengah jam boss muncul mini-boss Prism Sentinel: 4 laser lintas map, lihat garis merah lalu menyingkir atau lompat. Lingkaran merah di tanah = mortir akan jatuh. Boss datang sesuai jam stage (default tiap 5 menit, bisa diubah di menu): hitung mundur 10 detik, lalu semua pemain diteleport ke arena boss. Boss kalah → tiap pemain dapat chest hadiah → map acak baru yang lebih sulit.</p>
-      <p data-en="Random maps: terraced hills, rivers (slower swimming, no sliding), trees, jump pads. Chests spawn randomly and vanish when opened. Shrines: stand in them for buffs, elite challenges, greed, springs. Health pickups are scattered across the map and dropped by enemies (10%). Sliding downhill keeps building speed; a hard landing = &lt;b&gt;SLAM&lt;/b&gt;. Teammate down? Stand next to them for 3 seconds to revive.">Map acak: bukit berteras, sungai (berenang lebih lambat, tidak bisa slide), pohon, jump pad. Chest muncul acak dan hilang saat dibuka. Shrine: berdiri untuk buff, tantangan elite, keserakahan, mata air. Darah tersebar di map dan dijatuhkan musuh (10%). Slide di turunan bikin makin cepat; mendarat keras = <b>SLAM</b>. Teman tumbang? Berdiri di dekatnya 3 detik untuk revive.</p>
+      <p data-en="Random maps: terraced hills, shallow rivers (slower wading, no sliding), trees, jump pads. Chests spawn randomly and vanish when opened. Shrines: stand in them for buffs, elite challenges, greed, springs. Health pickups are scattered across the map and dropped by enemies (10%). Sliding downhill keeps building speed; a hard landing = &lt;b&gt;SLAM&lt;/b&gt;. Teammate down? Stand next to them for 3 seconds to revive.">Map acak: bukit berteras, sungai dangkal (jalan lebih lambat, tidak bisa slide), pohon, jump pad. Chest muncul acak dan hilang saat dibuka. Shrine: berdiri untuk buff, tantangan elite, keserakahan, mata air. Darah tersebar di map dan dijatuhkan musuh (10%). Slide di turunan bikin makin cepat; mendarat keras = <b>SLAM</b>. Teman tumbang? Berdiri di dekatnya 3 detik untuk revive.</p>
     </details>
   </div>
 
@@ -76,9 +99,10 @@
       <div id="banner" class="hidden"></div>
     </div>
     <div id="stats">
-      <div id="score">0</div>
-      <div><span id="kills">0</span> kill · <span id="gold">0</span> <i class="coin" aria-label="koin" data-en-label="coins"></i> <span id="pity" data-en-title="The 10th paid chest without an Epic+ card is guaranteed Epic+" title="Chest berbayar ke-10 tanpa kartu Epic+ dijamin Epic+"></span></div>
+      <div id="goldbox"><span id="gold">0</span> <i class="coin" aria-label="koin" data-en-label="coins"></i></div>
+      <div id="pity" data-en-title="The 10th paid chest without an Epic+ card is guaranteed Epic+" title="Chest berbayar ke-10 tanpa kartu Epic+ dijamin Epic+"></div>
     </div>
+    <div id="tally"><div id="score">0</div><div><b id="kills">0</b> kill</div></div>
     <div id="team"></div>
     <canvas id="minimap" width="170" height="170"></canvas>
     <div id="altar" class="hidden"></div>
@@ -102,7 +126,7 @@
     <div id="nocheat" class="hidden" role="alert"><b>Don't cheat, please.</b><small data-en="Back to menu…">Kembali ke menu…</small></div>
     <div id="swarm" class="hidden" aria-live="polite"><div class="reel"><b></b></div><p></p></div>
     <div id="milestone" class="hidden" aria-live="polite"><b></b><span></span></div>
-    <div id="combo" class="hidden"><b id="combo-n"></b><em>KILL COMBO</em><span id="combo-m"></span><i><i id="combo-bar"></i></i></div>
+    <div id="combo" class="hidden"><b id="combo-n"></b><em id="combo-c"></em><span id="combo-m"></span><i><i id="combo-bar"></i></i></div>
     <div id="slot" class="hidden" aria-live="polite"><div class="reels"><span></span><span></span><span></span></div><p id="slot-res"></p></div>
     <div id="lobby" class="hidden">
       <h2>Room <span id="lobby-code"></span></h2>

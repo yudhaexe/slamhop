@@ -663,6 +663,10 @@ pub fn decode_s2c(b: &[u8]) -> Option<S2C> {
             dodge: f[16],
             slayer: f[17],
             crit_dmg: f[18],
+            // Server-only effects; the HUD stat list does not show them.
+            chill: 0.0,
+            echo: 0.0,
+            execute: 0.0,
             proj: r.u8()?,
         };
         let weapons = pairs(&mut r)?;

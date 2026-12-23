@@ -135,6 +135,8 @@ function groundMaterial(realism) {
 
 /** Shared time uniform for wind sway on every leaves material. */
 const wind = { value: 0 };
+/** Camera and hero position: trees between them (or hugging the camera) are cut away. */
+const seeEye = { value: new THREE.Vector3(0, -1e4, 0) }, seeFocus = { value: new THREE.Vector3(0, -1e4, 0) };
 const tmpDir = new THREE.Vector3();
 const frustum = new THREE.Frustum(), projView = new THREE.Matrix4();
 
@@ -235,23 +237,39 @@ vTip = position.y;`);
   // No shadow receiving: shadow lookups per blade fragment were the main cost.
   return mesh;
 }
-function swayMaterial(mat, owned) {
+function swayMaterial(mat, owned, sway = true) {
   const m = mat.clone();
   owned.push(m);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind;
-    sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace(
+    sh.uniforms.uSeeEye = seeEye;
+    sh.uniforms.uSeeFocus = seeFocus;
+    sh.vertexShader = 'uniform float uWind;\nvarying vec3 vSeeW;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec3 ip = instanceMatrix[3].xyz;
-        float k = max(0.0, position.y - 1.5) * 0.06;
+        float k = ${sway ? 'max(0.0, position.y - 1.5) * 0.06' : '0.0'};
         transformed.x += sin(uWind * 1.6 + ip.x * 0.31 + ip.z * 0.17) * k;
         transformed.z += cos(uWind * 1.3 + ip.z * 0.27) * k * 0.7;
+        vSeeW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vSeeW = (modelMatrix * vec4(transformed, 1.0)).xyz;
       #endif`,
     );
+    // Screen-door cut: a 2.6 m tube from the camera to the hero, plus anything within 3 m of the lens.
+    sh.fragmentShader = 'uniform vec3 uSeeEye;\nuniform vec3 uSeeFocus;\nvarying vec3 vSeeW;\n' + sh.fragmentShader.replace(
+      'void main() {',
+      `void main() {
+        vec3 seg = uSeeFocus - uSeeEye;
+        float st = clamp(dot(vSeeW - uSeeEye, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        float sd = length(uSeeEye + seg * st - vSeeW);
+        float cut = max(st < 0.96 ? 1.0 - smoothstep(1.6, 2.6, sd) : 0.0, 1.0 - smoothstep(2.0, 3.0, length(vSeeW - uSeeEye)));
+        vec2 cell = floor(gl_FragCoord.xy * 0.5);
+        if (cut > 0.0 && fract((cell.x + cell.y) * 0.5) * 2.0 + 0.25 < cut * 1.3) discard;`,
+    );
   };
-  m.customProgramCacheKey = () => 'sway';
+  m.customProgramCacheKey = () => (sway ? 'sway' : 'see');
   return m;
 }
 
@@ -396,7 +414,7 @@ export class World3D {
         const s = trees[i + 3];
         tmpQ.setFromAxisAngle(UP, hash(trees[i + 2], trees[i]) * Math.PI * 2);
         return tmpM.compose(tmpP.set(trees[i], trees[i + 1] - 0.1, trees[i + 2]), tmpQ, tmpS.set(s, s, s));
-      }, (p) => (p.part === 'leaves' ? swayMaterial(p.material, this.owned) : p.material)));
+      }, (p) => swayMaterial(p.material, this.owned, p.part === 'leaves')));
     }
 
     // ---- rocks (arena: tall pillars).
@@ -502,8 +520,12 @@ export class World3D {
     this.grass.visible = n > 0;
   }
 
-  update(t, hud, cam) {
+  update(t, hud, cam, me) {
     wind.value = t;
+    if (cam && me) {
+      seeEye.value.copy(cam.position);
+      seeFocus.value.set(me.x, me.y + 1.2, me.z);
+    }
     if (cam) {
       // Last frame's camera; the 8 m margin keeps off-screen trees casting shadows into view.
       frustum.setFromProjectionMatrix(projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));

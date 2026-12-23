@@ -3,6 +3,10 @@
 // ---- movement (metres, seconds) ----
 pub const GRAVITY: f32 = 24.0;
 pub const JUMP_SPEED: f32 = 8.8;
+/// Glider: hold jump while falling faster than a normal hop lands (pads, cliffs) to sink at this speed.
+pub const GLIDE_FALL: f32 = 3.0;
+/// Glider steering, as a share of run speed (normal air control is AIR_CONTROL).
+pub const GLIDE_CONTROL: f32 = 1.1;
 pub const RUN_SPEED: f32 = 7.5;
 /// Dodge roll: energy pool (only dodging uses it), cost, regen per second, roll time/speed, server i-frames.
 pub const ENERGY_MAX: f32 = 100.0;
@@ -134,6 +138,8 @@ pub fn chest_cost(opened: u32, stage: u32) -> u32 {
 /// 8 on a ~110 m map keeps one within ~30 m of a walking player.
 pub const CHESTS_BASE: usize = 14;
 pub const CHESTS_PER_PLAYER: usize = 3;
+/// Free "relic" chests on high ground far from the plaza (+1 per two players).
+pub const RELIC_CACHES: usize = 3;
 pub const CHEST_RESPAWN: (f32, f32) = (6.0, 12.0);
 /// Chest tiers, visible on the map: Kayu, Perak, Emas, Pelangi.
 /// (spawn weight, price multiplier, rarity floor for ONE card, extra luck).
@@ -177,6 +183,20 @@ pub struct Difficulty {
 }
 // v5: every preset 25% easier than v4 (hp, dmg, spawn, per_min, floor × 0.75); bosses unchanged (see DIFF_V5).
 pub const DIFF_V5: f32 = 0.75;
+/// Every boss kind starts from this HP; strength comes from the tier, levels and stage, not which boss rolled.
+pub const BOSS_BASE_HP: f32 = 850.0;
+/// Spitters (ranged): shot ranges, the aim tell before each shot (marked on the ground and on screen),
+/// cooldown, how many may aim at once, the gap between any two shots, and how many may be alive.
+pub const SPIT_RANGE: f32 = 13.0;
+pub const SPIT_MORTAR_RANGE: f32 = 16.0;
+pub const SPIT_TELL: f32 = 0.7;
+pub const SPIT_COOLDOWN: f32 = 3.6;
+pub const SPIT_MAX_AIMING: usize = 2;
+pub const SPIT_STAGGER: f32 = 0.4;
+pub const SPITTER_CAP: usize = 3;
+pub const SPITTER_CAP_PER_PLAYER: usize = 1;
+/// Water never gets deeper than this (wading only: no swimming, no getting stuck on river banks).
+pub const MAX_WATER_DEPTH: f32 = 0.55;
 pub const DIFFICULTIES: [Difficulty; 4] = [
     // Easy
     Difficulty { hp: 0.75, dmg: 0.75, spawn: 0.75, per_min: 0.045, floor: 0.0, ranged_at: 480.0, elite: 0.0, mortar: 0.0, revive: true, score: 1.0 },

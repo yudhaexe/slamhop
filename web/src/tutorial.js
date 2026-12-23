@@ -9,7 +9,7 @@ const ROWS = {
   keys: [
     ['move', 'W A S D', t('Jalan', 'Move')],
     ['sprint', 'Shift', 'Sprint'],
-    ['jump', 'Space', t('Lompat · tahan = bunny hop', 'Jump · hold = bunny hop')],
+    ['jump', 'Space', t('Lompat · tahan = bunny hop · tahan saat jatuh = glider', 'Jump · hold = bunny hop · hold while falling = glider')],
     ['slide', 'C / Ctrl', t('Slide (saat bergerak)', 'Slide (while moving)')],
     ['dodge', 'Caps / F', t('Dodge · kebal sesaat, pakai energi (bar biru)', 'Dodge · briefly invulnerable, uses energy (blue bar)')],
     ['cam', '← →', t('Putar kamera', 'Turn camera')],
@@ -20,7 +20,7 @@ const ROWS = {
     ['move', t('Jempol kiri', 'Left thumb'), t('Joystick: jalan', 'Joystick: move')],
     ['cam', t('Geser kanan', 'Swipe right side'), t('Putar kamera', 'Turn camera')],
     ['sprint', 'Sprint', 'Sprint on/off'],
-    ['jump', t('Lompat', 'Jump'), t('Tahan = bunny hop', 'Hold = bunny hop')],
+    ['jump', t('Lompat', 'Jump'), t('Tahan = bunny hop · glider saat jatuh', 'Hold = bunny hop · glider when falling')],
     ['slide', 'Slide', t('Saat bergerak', 'While moving')],
     ['dodge', 'Dodge', t('Berguling, kebal sesaat, pakai energi', 'Roll, briefly invulnerable, uses energy')],
     ['use', 'E', 'Chest / shrine'],

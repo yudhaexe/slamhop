@@ -170,6 +170,9 @@ impl Map {
         let mut sorted = self.h.clone();
         sorted.sort_by(|a, b| a.total_cmp(b));
         self.water = sorted[(sorted.len() as f32 * b.water_q) as usize];
+        for h in self.h.iter_mut() {
+            *h = h.max(self.water - crate::config::MAX_WATER_DEPTH);
+        }
         let plaza = self.height(0.0, 0.0).max(self.water + 1.2);
         for i in 0..GRID * GRID {
             let (x, z) = Self::sample_xz(i);

@@ -1,5 +1,5 @@
 // DOM HUD: bars, loadout with locked slots, cards + reroll, altar guide, minimap, banners, damage numbers.
-import { BOSS_MODS, EVOLUTIONS, CHEST_TIERS, RANKS, KILL_RANKS, ENEMY_NAMES, DIFFICULTIES, MINI_BOSSES, WEAPONS, TOMES, RARITY, BOSS_NAMES, BOSS_TIPS, EV, PLAYER_COLORS, SHRINES, BLESSINGS, BOSS_TELEPORT_DELAY, RARITY_CHANCE, CHEST_LUCK, CHEST_PITY, CHEST_JACKPOT, SLOT_COST, SLOT_SPINS, SLOT_SYMBOLS, COMBO_TIERS } from './content.js';
+import { BOSS_MODS, EVOLUTIONS, CHEST_TIERS, RANKS, KILL_RANKS, ENEMY_NAMES, DIFFICULTIES, MINI_BOSSES, WEAPONS, TOMES, RARITY, BOSS_NAMES, BOSS_TIPS, EV, PLAYER_COLORS, SHRINES, BLESSINGS, BOSS_TELEPORT_DELAY, RARITY_CHANCE, CHEST_LUCK, CHEST_PITY, CHEST_JACKPOT, SLOT_COST, SLOT_SPINS, SLOT_SYMBOLS, COMBO_TIERS, COMBO_RANKS } from './content.js';
 import { sfx } from './sfx.js';
 import { t } from './i18n.js';
 
@@ -78,7 +78,7 @@ export class Hud {
     $('kills').textContent = me?.kills ?? 0;
     // Hold the gold readout while slot reels spin so the payout is not spoiled.
     if (performance.now() > this.slotUntil) $('gold').textContent = h.gold ?? 0;
-    $('pity').textContent = h.pity != null ? `· pity ${h.pity}/${CHEST_PITY}` : '';
+    $('pity').textContent = h.pity != null ? `pity ${h.pity}/${CHEST_PITY}` : '';
     this.combo(h);
     this.milestone(me?.kills ?? 0, h.started && !h.over);
     if (opts.me) {
@@ -288,7 +288,13 @@ export class Hud {
       const tier = COMBO_TIERS.filter((t) => n >= t[0]).length;
       const next = COMBO_TIERS[tier];
       el.dataset.tier = tier;
-      $('combo-n').textContent = n;
+      // Combo rank E..SSR (same ladder and colours as hordes and kill milestones).
+      const r = RANKS[Math.max(0, COMBO_RANKS.filter((k) => n >= k).length - 1)];
+      const b = $('combo-n');
+      b.textContent = r.name;
+      b.style.color = r.color;
+      b.className = `${r.rainbow ? 'rainbow' : ''} ${r.shine ? 'shine' : ''}`;
+      $('combo-c').textContent = `${n} COMBO`;
       $('combo-m').textContent = tier ? t(`koin ×${COMBO_TIERS[tier - 1][1]}`, `coins ×${COMBO_TIERS[tier - 1][1]}`) : t(`×1,25 di ${next[0]}`, `×1.25 at ${next[0]}`);
     }
     $('combo-bar').style.width = `${left * 100}%`;
@@ -403,7 +409,7 @@ export class Hud {
             ${base ? `<p class="dim">${t('Dari', 'From')}: ${base.name} — ${base.desc}</p>` : ''}
             <p>${def.desc}</p>
             ${kind === 0 || kind === 1 || kind === 3 || kind === 5 ? `<p class="dim">${t('Kekuatan', 'Power')} ×${mult.toFixed(2)}</p>` : ''}
-            <p class="dim">${t(`Tekan ${i + 1} atau klik untuk memilih`, `Press ${i + 1} or click to pick`)}</p>`);
+            <p class="dim">${t(`Tekan ${i + 1} untuk memilih`, `Press ${i + 1} to pick`)}</p>`);
           return `<button class="card r${rar} k${kind}" style="--rc:${r.color};--d:${i * 70}ms" data-i="${i}">
             <span class="rar">${r.name}<em>${type}</em></span>
             <span class="ic">${def.icon}</span>
@@ -614,7 +620,11 @@ export class Hud {
       else if (k === EV.SWARM) this.banner(t(`GEROMBOLAN ${RANKS[ev[i + 4]]?.name ?? ''}!<small>${v} ${ENEMY_NAMES[ev[i + 5]] ?? 'monster'}</small>`, `HORDE ${RANKS[ev[i + 4]]?.name ?? ''}!<small>${v} ${ENEMY_NAMES[ev[i + 5]] ?? 'monster'}</small>`), 1.6);
       else if (k === EV.SWARM_CLEAR) this.banner(t(`GEROMBOLAN ${RANKS[ev[i + 4]]?.name ?? ''} DIBERSIHKAN<small>+${v} koin${ev[i + 4] >= 2 ? ` · chest ${CHEST_TIERS[Math.min(3, ev[i + 4] >> 1)].name} gratis` : ''}</small>`, `HORDE ${RANKS[ev[i + 4]]?.name ?? ''} CLEARED<small>+${v} coins${ev[i + 4] >= 2 ? ` · free ${CHEST_TIERS[Math.min(3, ev[i + 4] >> 1)].name} chest` : ''}</small>`), 2);
       else if (k === EV.MINIBOSS) this.banner(`MINI-BOSS: ${MINI_BOSSES[v]?.name ?? `Mini ${BOSS_NAMES[v] ?? ''}`}<small>${MINI_BOSSES[v]?.tip ?? BOSS_TIPS[v] ?? ''}</small>`, 3);
-      else if (k === EV.BOSS_SPAWN && BOSS_MODS[ev[i + 4]]) this.banner(`${BOSS_NAMES[v]} · ${BOSS_MODS[ev[i + 4]][0].toUpperCase()}<small>${BOSS_MODS[ev[i + 4]][1]}</small>`, 2.5);
+      else if (k === EV.BOSS_SPAWN && ev[i + 4]) {
+        // Mods are bits; from stage 2 a boss carries two.
+        const mods = Object.entries(BOSS_MODS).filter(([bit]) => ev[i + 4] & bit).map(([, m]) => m);
+        if (mods.length) this.banner(`${BOSS_NAMES[v]} · ${mods.map((m) => m[0].toUpperCase()).join(' + ')}<small>${mods.map((m) => m[1]).join(' · ')}</small>`, 2.5);
+      }
       else if (k === EV.ALTAR) this.banner(t(`BOSS DATANG!<small>Semua pemain diteleport ke arena dalam ${BOSS_TELEPORT_DELAY} detik</small>`, `BOSS INCOMING!<small>All players teleport to the arena in ${BOSS_TELEPORT_DELAY} seconds</small>`), 3);
       else if (k === EV.CHALLENGE) this.banner(v > 0 ? t(`TANTANGAN! ${v} elite datang`, `CHALLENGE! ${v} elites incoming`) : t('TANTANGAN SELESAI! Chest gratis muncul', 'CHALLENGE COMPLETE! A free chest appears'), 2);
       else if (k === EV.SHRINE && v === meId) {

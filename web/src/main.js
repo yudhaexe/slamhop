@@ -1,7 +1,7 @@
 import init, { Game } from './pkg/client.js';
 import { Renderer } from './render.js';
 import { Hud } from './hud.js';
-import { WEAPONS, DEBRIS_COLOR, EV } from './content.js';
+import { WEAPONS, EVOLUTIONS, DEBRIS_COLOR, EV } from './content.js';
 import { sfx, setVolume } from './sfx.js';
 import { Threats } from './threats.js';
 import { applyPopup } from './settings.js';
@@ -47,7 +47,18 @@ $('weapons').addEventListener('click', (e) => {
   weapon = Number(b.dataset.w);
   localStorage.weapon = weapon;
   $('weapons').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  previewWeapon(weapon);
 });
+// Left of the menu: what the hovered (or picked) weapon does and what it evolves into.
+function previewWeapon(i) {
+  const w = WEAPONS[i], evo = EVOLUTIONS[i];
+  $('weapon-preview').innerHTML = `<div class="pv-head"><span class="ic">${w.icon}</span><b>${w.name}</b></div><p>${w.desc}</p>`
+    + (evo ? `<p class="dim">${t('Evolusi (setelah Lv 7)', 'Evolution (after Lv 7)')}: <b>${evo[0]}</b> — ${evo[1]}</p>` : '');
+}
+$('weapons').addEventListener('mouseover', (e) => { const b = e.target.closest('button'); if (b) previewWeapon(Number(b.dataset.w)); });
+$('weapons').addEventListener('focusin', (e) => { const b = e.target.closest('button'); if (b) previewWeapon(Number(b.dataset.w)); });
+$('weapons').addEventListener('mouseleave', () => previewWeapon(weapon));
+previewWeapon(weapon);
 const playerName = () => {
   const n = $('name').value.trim().slice(0, 16) || `Hopper${Math.floor(Math.random() * 900 + 100)}`;
   localStorage.name = n;
@@ -124,7 +135,8 @@ let camYaw = 0, camPitch = 0.3, tab = false, sprint = false;
 let mouseSlide = false, mouseDodge = 0;
 const canvas = $('c');
 const mouseLocked = () => document.pointerLockElement === canvas;
-const canLock = () => session?.h?.started && !session.h.over && !settings.open && !mapView.open && $('cards').classList.contains('hidden');
+// Cards keep the lock: the run no longer pauses for them, so the camera must stay live (pick with 1/2/3).
+const canLock = () => session?.h?.started && !session.h.over && !settings.open && !mapView.open;
 addEventListener('mousedown', (e) => {
   if (!session) return;
   if (!mouseLocked()) {
@@ -144,7 +156,7 @@ addEventListener('mousemove', (e) => {
 // The browser eats Esc to release the cursor, so losing the lock mid-run opens settings (pause menu).
 addEventListener('pointerlockchange', () => {
   mouseSlide = false;
-  if (!mouseLocked() && session?.h?.started && !session.h.over && !settings.open && $('cards').classList.contains('hidden')) settings.toggle(true);
+  if (!mouseLocked() && session?.h?.started && !session.h.over && !settings.open) settings.toggle(true);
 });
 // Hold mode: Shift held. The touch Sprint button stays a toggle in both modes (holding it while steering is awkward).
 const sprinting = () => sprint || (renderer.fx.settings.sprintMode === 'hold' && (keys.has('ShiftLeft') || keys.has('ShiftRight')));
@@ -308,7 +320,7 @@ function loop(now) {
   const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.fwd;
   const right = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.right;
   const slide = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || touch.slide || mouseSlide;
-  // Cards or game over need the cursor back.
+  // Settings, map or game over need the cursor back.
   if (mouseLocked() && !canLock()) document.exitPointerLock();
   const blocked = settings.open;
   g.set_input(blocked ? 0 : fwd, blocked ? 0 : right, camYaw, !blocked && (keys.has('Space') || touch.jump), !blocked && slide, sprinting(), !blocked && (keys.has('KeyF') || touch.dodge || performance.now() < Math.max(capsDodge, mouseDodge)));
@@ -388,7 +400,7 @@ requestAnimationFrame(loop);
 
 /** Local hero animation state + camera feel (landing dip, pad launch kick). */
 function localState(lp, s) {
-  const [x, y, z, vx, vy, vz, sliding, onGround, downed, swimming, launches, dodging, , dodges, prot] = lp;
+  const [x, y, z, vx, vy, vz, sliding, onGround, downed, swimming, launches, dodging, , dodges, prot, glide] = lp;
   const speed = Math.hypot(vx, vz);
   const air = !onGround && !swimming;
   let impact = 0;
@@ -404,7 +416,7 @@ function localState(lp, s) {
   s.dodges = dodges;
   s.air = air; s.vy = vy; s.launches = launches; s.swim = swimming > 0;
   const state = downed ? 'downed' : dodging ? 'roll' : swimming ? 'swim' : sliding ? 'slide' : air ? (vy > 0 ? 'jump' : 'fall') : speed > 6 ? 'run' : speed > 0.5 ? 'walk' : 'idle';
-  const out = { x, y, z, state, speed, impact, protected: prot > 0 };
+  const out = { x, y, z, state, speed, impact, protected: prot > 0, glide: glide > 0 };
   // The hero faces the camera, except mid-roll: then it faces where the keys sent it (overrides facing).
   if (dodging && speed > 1) out.facing = Math.atan2(vx, vz);
   return out;

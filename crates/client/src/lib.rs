@@ -8,7 +8,7 @@ use sim::map::{self, Map};
 use sim::math::{v3, V3};
 use sim::movement::{self, Body, Input};
 use sim::net::{decode_s2c, encode_c2s, encode_snapshot, Snapshot, C2S, S2C};
-use sim::world::{Event, World, F_AIR, F_DODGE, F_PROTECTED, F_SLIDING, F_SWIM};
+use sim::world::{Event, World, F_AIR, F_DODGE, F_GLIDE, F_PROTECTED, F_SLIDING, F_SWIM};
 use wasm_bindgen::prelude::*;
 
 const LOCAL_TICK: f32 = 1.0 / 60.0;
@@ -181,7 +181,7 @@ impl Game {
         if (self.send_acc >= SEND_EVERY || self.local.is_some()) && self.spawn_seq.is_some() {
             self.send_acc = 0.0;
             let b = &self.body;
-            let flags = (b.sliding as u8) * F_SLIDING | (!b.on_ground as u8) * F_AIR | (b.swimming as u8) * F_SWIM | ((b.dodge_t > 0.0) as u8) * F_DODGE;
+            let flags = (b.sliding as u8) * F_SLIDING | (!b.on_ground as u8) * F_AIR | (b.swimming as u8) * F_SWIM | ((b.dodge_t > 0.0) as u8) * F_DODGE | (b.gliding as u8) * F_GLIDE;
             self.send(C2S::State { pos: self.body.pos, yaw: self.input.yaw, flags });
         }
         if self.local.is_some() {
@@ -381,7 +381,7 @@ impl Game {
         let b = &self.body;
         let downed = self.my_snap().is_some_and(|p| p.downed);
         let protected = self.my_snap().is_some_and(|p| p.flags & F_PROTECTED != 0);
-        // [x,y,z, vx,vy,vz, sliding, onGround, downed, swimming, launches, dodging, energy, dodges, protected]
+        // [x,y,z, vx,vy,vz, sliding, onGround, downed, swimming, launches, dodging, energy, dodges, protected, gliding]
         vec![
             b.pos.x,
             b.pos.y,
@@ -398,6 +398,7 @@ impl Game {
             b.energy,
             b.dodges as f32,
             protected as u8 as f32,
+            b.gliding as u8 as f32,
         ]
     }
 

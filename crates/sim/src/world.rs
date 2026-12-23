@@ -67,6 +67,8 @@ pub const F_AIR: u8 = 2;
 pub const F_SWIM: u8 = 4;
 /// Client: rolling (dodge). Server checks energy and grants i-frames.
 pub const F_DODGE: u8 = 8;
+/// Client: glider open (drawn on other players' screens).
+pub const F_GLIDE: u8 = 16;
 /// Server-set in snapshots: protected while choosing cards.
 pub const F_PROTECTED: u8 = 64;
 
@@ -102,6 +104,9 @@ pub struct Stats {
     pub dodge: f32,
     pub slayer: f32,
     pub crit_dmg: f32,
+    pub chill: f32,
+    pub echo: f32,
+    pub execute: f32,
 }
 
 impl Default for Stats {
@@ -127,6 +132,9 @@ impl Default for Stats {
             dodge: 0.0,
             slayer: 0.0,
             crit_dmg: 2.0,
+            chill: 0.0,
+            echo: 0.0,
+            execute: 0.0,
         }
     }
 }
@@ -424,6 +432,10 @@ pub struct World {
     pub score: f64,
     pub kills: u32,
     pub bosses_killed: u32,
+    /// Arena boss for the coming fight: rolled at random (never the same twice running), not fixed order.
+    pub next_boss: u8,
+    /// Shared gap between ranged shots, so spitters never volley together.
+    pub ranged_cd: f32,
     pub boss_warn: f32,
     /// Seconds into the boss-call countdown (teleport at BOSS_TELEPORT_DELAY).
     pub altar: f32,
@@ -498,6 +510,9 @@ pub fn apply_tome(s: &mut Stats, id: u8, m: f32, hp: &mut f32) {
         T_DODGE => s.dodge += 0.2 * m,
         T_SLAYER => s.slayer += 0.15 * m,
         T_CRITDMG => s.crit_dmg = (s.crit_dmg + 0.25 * m).min(5.0),
+        T_FROST => s.chill = (s.chill + 0.08 * m).min(0.6),
+        T_ECHO => s.echo = (s.echo + 0.06 * m).min(0.5),
+        T_EXECUTE => s.execute = (s.execute + 0.04 * m).min(0.25),
         _ => {}
     }
 }
@@ -528,6 +543,8 @@ impl World {
             score: 0.0,
             kills: 0,
             bosses_killed: 0,
+            next_boss: GOLEM,
+            ranged_cd: 0.0,
             boss_warn: 0.0,
             altar: 0.0,
             greed: 0.0,
@@ -1272,6 +1289,19 @@ impl World {
         for _ in 0..FIELD_HEALS {
             self.place_heal();
         }
+        // Relic caches: free chests on the highest ground far from the plaza, a reason to roam (pads, glider).
+        for _ in 0..RELIC_CACHES + self.active_count() / 2 {
+            let mut best: Option<V3> = None;
+            for _ in 0..24 {
+                let p = self.map.random_spot(&mut self.rng, self.map.radius * 0.55, self.map.radius - 14.0);
+                if self.chests.iter().all(|c| c.pos.dist_flat(p) > if c.free { 25.0 } else { 6.0 }) && best.is_none_or(|b| p.y > b.y) {
+                    best = Some(p);
+                }
+            }
+            if let Some(p) = best {
+                self.chests.push(Chest { pos: p, free: true, tier: 1 + (self.rng.f() < 0.3) as u8 });
+            }
+        }
         let slots = 1 + (self.rng.f() < 0.5) as usize;
         let kinds = [S_CHARGE, S_CHARGE, S_CHALLENGE, S_GREED, S_FOUNTAIN, S_FOUNTAIN, S_SLOT, S_SLOT];
         for &kind in &kinds[..6 + slots] {
@@ -1348,7 +1378,11 @@ impl World {
                 self.switch_map(Map::new(seed, map::ARENA), 30.0);
                 self.phase = PHASE_ARENA;
                 self.boss_time = 0.0;
-                let kind = BOSSES[self.bosses_killed as usize % BOSSES.len()];
+                let prev = self.next_boss;
+                while self.next_boss == prev {
+                    self.next_boss = BOSSES[self.rng.below(BOSSES.len())];
+                }
+                let kind = self.next_boss;
                 self.boss_warn = BOSS_WARN_TIME;
                 self.ev(ev::BOSS_WARN, V3::ZERO, V3::ZERO, kind as u16);
             }
