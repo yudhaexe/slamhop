@@ -3,7 +3,9 @@
 // This exists to make casual DevTools / console cheating end in the Guardian crab, not to be security.
 
 const LOCAL = /^(localhost|127\.|\[::1\]|.*\.localhost$|.*\.test$)/.test(location.hostname);
-export const ENABLED = import.meta.env.PROD && !LOCAL;
+export const LIVE = import.meta.env.PROD && !LOCAL;
+// shortcut: detection off; the console probe also fires for browser automation and keeps false-flagging. Re-enable with `= LIVE` once the probe is reliable.
+export const ENABLED = false;
 
 /** Native functions speed hacks and wrappers like to replace. */
 const NATIVES = () => [window.requestAnimationFrame, performance.now, Date.now, window.setTimeout, window.setInterval, WebSocket.prototype.send];

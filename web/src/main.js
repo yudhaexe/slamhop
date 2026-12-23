@@ -10,7 +10,7 @@ import { createTouch, goFullscreen } from './touch.js';
 import { MapView } from './mapview.js';
 import { settingsPanel } from './settingsui.js';
 import { Tutorial } from './tutorial.js';
-import { watch as watchCheats, ENABLED as ANTICHEAT } from './anticheat.js';
+import { watch as watchCheats, LIVE } from './anticheat.js';
 import { translatePage, t } from './i18n.js';
 
 translatePage();
@@ -439,7 +439,7 @@ function playSounds(ev, me, lp, s) {
 
 showScreen('menu');
 // Console debugging handle: dev and localhost only (on a deployed build its presence counts as tampering).
-if (!ANTICHEAT) window.slamhop = { renderer, physics, hud, session: () => session, punish: () => punishRun() };
+if (!LIVE) window.slamhop = { renderer, physics, hud, session: () => session, punish: () => punishRun() };
 
 // Anti-cheat (DESIGN-v5 §3): DevTools open in a run = 10 s warning; tampering = the Guardian at once.
 // Online the cheater leaves the room and meets the Guardian in a local run; teammates play on.
